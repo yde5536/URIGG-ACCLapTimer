@@ -25,10 +25,31 @@ public sealed class TrackMap : FrameworkElement
     /// <summary>ACC 서킷 이름(monza 등). 지도 왼쪽 위 머리글(서킷 이름 · 정식 명칭 · 나라·길이·코너 수)에 쓴다.</summary>
     public string TrackId { get; set; } = "";
 
+    // 확대·이동: 화면 점 = 기본 배치 점 × _zoom + _off
+    private double _zoom = 1;
+    private Vector _off;
+    private Point? _dragFrom;
+    private Vector _dragStartOff;
+    private const double MaxZoom = 10;
+
     public TrackMap()
     {
         Height = 480;
-        MouseMove += (_, e) => Hover(e.GetPosition(this));
+        ClipToBounds = true;
+        MouseWheel += OnWheel;
+        MouseLeftButtonDown += (_, e) =>
+        {
+            if (e.ClickCount == 2) { ResetZoom(); return; }
+            if (_zoom <= 1) return;
+            _dragFrom = e.GetPosition(this); _dragStartOff = _off;
+            CaptureMouse(); Cursor = System.Windows.Input.Cursors.SizeAll;
+        };
+        MouseLeftButtonUp += (_, _) => { if (_dragFrom != null) { _dragFrom = null; ReleaseMouseCapture(); Cursor = null; } };
+        MouseMove += (_, e) =>
+        {
+            if (_dragFrom is Point from) { _off = _dragStartOff + (e.GetPosition(this) - from); InvalidateVisual(); return; }
+            Hover(e.GetPosition(this));
+        };
         MouseLeave += (_, _) => { _hover = -1; InvalidateVisual(); HoverChanged?.Invoke(-1); };
         SizeChanged += (_, _) => InvalidateVisual();
     }
@@ -47,6 +68,27 @@ public sealed class TrackMap : FrameworkElement
     public void Set(LapTrace? a, LapTrace? b, DominanceResult? dom, int[] sectorIdx, IReadOnlyList<Corner>? corners = null)
     {
         _a = a; _b = b; _dom = dom; _sectorIdx = sectorIdx; _corners = corners ?? []; _hover = -1;
+        _zoom = 1; _off = default;
+        InvalidateVisual();
+    }
+
+    private void ResetZoom()
+    {
+        _zoom = 1; _off = default;
+        InvalidateVisual();
+    }
+
+    /// <summary>휠: 마우스가 가리킨 곳을 중심으로 확대·축소. 원래 크기에서 더 줄이려 하면 페이지가 스크롤되게 넘긴다.</summary>
+    private void OnWheel(object sender, System.Windows.Input.MouseWheelEventArgs e)
+    {
+        if (_pts.Length == 0) return;
+        double next = Math.Clamp(_zoom * (e.Delta > 0 ? 1.25 : 0.8), 1, MaxZoom);
+        if (Math.Abs(next - _zoom) < 1e-9) return;
+        var m = e.GetPosition(this);
+        _off = (Vector)m - ((Vector)m - _off) * (next / _zoom);
+        _zoom = next;
+        if (_zoom <= 1.0001) { _zoom = 1; _off = default; }
+        e.Handled = true;
         InvalidateVisual();
     }
 
@@ -68,14 +110,23 @@ public sealed class TrackMap : FrameworkElement
 
         // 머리글과 겹치면 길을 오른쪽으로 민다 (오른쪽 여백이 허락하는 만큼)
         var head = HeaderRect();
-        if (head.IsEmpty) return;
+        if (head.IsEmpty) { ApplyZoom(); return; }
         double left = _pts.Min(p => p.X), right = _pts.Max(p => p.X);
         bool overlaps = _pts.Any(p => p.Y < head.Bottom + 10 && p.X < head.Right + 24);
-        if (!overlaps) return;
+        if (!overlaps) { ApplyZoom(); return; }
         double shift = Math.Min(head.Right + 24 - left, ActualWidth - pad - right);
-        if (shift <= 0) return;
-        _ox += shift;
-        for (int i = 0; i < _pts.Length; i++) _pts[i].X += shift;
+        if (shift > 0)
+        {
+            _ox += shift;
+            for (int i = 0; i < _pts.Length; i++) _pts[i].X += shift;
+        }
+        ApplyZoom();
+    }
+
+    private void ApplyZoom()
+    {
+        if (_zoom == 1 && _off == default) return;
+        for (int i = 0; i < _pts.Length; i++) _pts[i] = new Point(_pts[i].X * _zoom + _off.X, _pts[i].Y * _zoom + _off.Y);
     }
 
     private (FormattedText Name, FormattedText Official, FormattedText Facts)? Header()
@@ -98,16 +149,33 @@ public sealed class TrackMap : FrameworkElement
         return new Rect(0, 0, Math.Max(n.Width, Math.Max(o.Width, f.Width)), n.Height + 2 + o.Height + 10 + f.Height);
     }
 
-    /// <summary>머리글: 큰 서킷 이름, 그 아래 정식 명칭, 짧은 선, 나라 · 길이(주행 기록으로 잰 값) · 코너 수.</summary>
+    /// <summary>
+    /// 머리글: 큰 서킷 이름, 그 아래 정식 명칭, 짧은 선, 나라 · 길이(주행 기록으로 잰 값) · 코너 수.
+    /// 확대하면 길이 그 아래로 지나갈 수 있어, 길 위에 그리고 바탕색 테두리를 둘러 읽히게 한다.
+    /// </summary>
     private void DrawHeader(DrawingContext dc)
     {
         if (Header() is not var (n, o, f)) return;
-        dc.DrawText(n, new Point(0, 0));
+        var halo = new Pen(Ui.Br("PanelBg"), 4) { LineJoin = PenLineJoin.Round };
+        void Put(FormattedText t, Point at, string ink)
+        {
+            var g = t.BuildGeometry(at);
+            dc.DrawGeometry(null, halo, g);
+            dc.DrawGeometry(Ui.Br(ink), null, g);
+        }
+        Put(n, new Point(0, 0), "Ink");
         double y = n.Height + 2;
-        if (o.Width > 0) { dc.DrawText(o, new Point(1, y)); y += o.Height; }
+        if (o.Width > 0) { Put(o, new Point(1, y), "Muted"); y += o.Height; }
         y += 6;
         dc.DrawRectangle(ABrush, null, new Rect(1, y, 22, 2));
-        dc.DrawText(f, new Point(1, y + 6));
+        Put(f, new Point(1, y + 6), "Dim");
+    }
+
+    /// <summary>오른쪽 아래 조작 안내 (확대 중이면 배율도).</summary>
+    private void DrawZoomHint(DrawingContext dc)
+    {
+        var t = Text((_zoom > 1 ? $"×{_zoom:0.0}   ·   " : "") + "휠: 확대 · 끌기: 이동 · 두 번 클릭: 원래 크기", 11, Ui.Br("Dim"));
+        dc.DrawText(t, new Point(ActualWidth - t.Width - 2, ActualHeight - t.Height - 2));
     }
 
     private Corner? CornerAt(int idx) => _corners.FirstOrDefault(c => idx >= c.Start - 5 && idx <= c.End + 5);
@@ -148,7 +216,6 @@ public sealed class TrackMap : FrameworkElement
             return;
         }
         Layout();
-        DrawHeader(dc);
 
         // 바탕 길 (조금 두껍게) 위에 구간별 색
         dc.DrawGeometry(null, new Pen(Ui.Br("Line"), 12) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, Poly(0, _pts.Length - 1));
@@ -180,6 +247,8 @@ public sealed class TrackMap : FrameworkElement
         Bar(dc, p0, n0 * 13, ink);
         DrawStartArrow(dc, ink);
 
+        DrawHeader(dc);
+        DrawZoomHint(dc);
         if (_hover >= 0) DrawTip(dc, _hover);
     }
 
@@ -204,7 +273,9 @@ public sealed class TrackMap : FrameworkElement
         var halo = new Pen(Ui.Br("PanelBg"), 3.5) { LineJoin = PenLineJoin.Round };
         var leader = new Pen(Ui.Br("Dim"), 1);
         int last = _pts.Length - 1;
-        foreach (var c in _corners)
+        // 중요한 코너(속도가 많이 떨어지는 곳)부터 자리를 잡는다. 자리가 없으면 그 번호는 숨긴다:
+        // 코너가 많은 서킷은 확대하면 숨은 번호가 나타나고, 마우스를 올리면 어느 코너든 번호가 보인다.
+        foreach (var c in _corners.OrderByDescending(Priority))
         {
             var apex = _pts[c.Apex];
             var before = _pts[Math.Max(0, c.Apex - 10)]; var after = _pts[Math.Min(last, c.Apex + 10)];
@@ -228,7 +299,7 @@ public sealed class TrackMap : FrameworkElement
                 }
                 if (pos != null) break;
             }
-            var at = pos ?? apex + outward * 18;
+            if (pos is not Point at) continue;
             placed.Add(at);
             if ((at - apex).Length > 26) dc.DrawLine(leader, apex + (at - apex) / (at - apex).Length * 6, at - (at - apex) / (at - apex).Length * 9);
             // 숫자만: 바탕색 테두리를 둘러 길이나 배경 위에서도 읽히게
@@ -237,6 +308,16 @@ public sealed class TrackMap : FrameworkElement
             dc.DrawGeometry(null, halo, geo);
             dc.DrawGeometry(ink, null, geo);
         }
+    }
+
+    /// <summary>코너 앞 최고 속도 − 코너 최저 속도 (km/h). 같으면 많이 꺾이는 코너가 먼저.</summary>
+    private double Priority(Corner c)
+    {
+        var s = _a!.Speed;
+        int from = Math.Max(0, c.Start - 40);
+        float top = 0;
+        for (int i = from; i <= c.Apex; i++) top = Math.Max(top, s[i]);
+        return top - s[c.Apex] + c.AngleDeg * 0.01;
     }
 
     private bool NearTrack(Point p, double minDist)

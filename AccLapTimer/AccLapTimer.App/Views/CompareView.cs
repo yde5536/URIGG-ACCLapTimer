@@ -26,6 +26,11 @@ public sealed class CompareView : UserControl, IView
     private readonly Table _corners = new(new Col("코너", 0.7), new Col("최저 속도 A", 1, true), new Col("최저 속도 B", 1, true),
         new Col("브레이크 시작", 1.3, true), new Col("시간 차이", 1, true));
     private readonly TextBlock _cornersEmpty = Empty("이 랩은 위치 좌표가 없어 코너를 찾을 수 없습니다.");
+    private readonly TextBlock _cornersNote = T("", 12, "Dim");
+    private readonly Button _cornersMore;
+    private List<CornerDiff> _cornerRows = [];
+    private bool _cornersAll;
+    private const int CornerTop = 10;          // 코너가 이보다 많으면 시간 차이가 큰 것부터 이만큼만 먼저
     private readonly TextBlock _empty = Empty("주행 기록이 저장된 랩이 두 개 이상 있어야 비교할 수 있습니다. (설정 → 주행 기록 저장)");
     private readonly FrameworkElement _body;
     private bool _loading;
@@ -33,6 +38,7 @@ public sealed class CompareView : UserControl, IView
     public CompareView(AppServices svc)
     {
         _svc = svc;
+        _cornersMore = Button("", "Btn", (_, _) => { _cornersAll = !_cornersAll; FillCorners(); });
         _combo.SelectionChanged += (_, _) => { if (!_loading) LoadLaps(defaults: true); };
         _lapA.SelectionChanged += (_, _) => { if (!_loading) Show(); };
         _lapB.SelectionChanged += (_, _) => { if (!_loading) Show(); };
@@ -72,7 +78,9 @@ public sealed class CompareView : UserControl, IView
 
         var cornerPanel = Panel(Stack(H2("코너별 비교"),
             T("코너 앞 제동 구간부터 탈출까지를 한 코너로 쳤습니다. 시간 차이가 −이면 랩 A가 빠릅니다.", 12, "Dim").With(M(0, 4, 0, 0)),
-            _corners.With(M(0, 12, 0, 0)), _cornersEmpty));
+            _corners.With(M(0, 12, 0, 0)), _cornersEmpty,
+            Stack(Orientation.Horizontal, _cornersMore, _cornersNote.With(M(12, 0, 0, 0))).With(M(0, 12, 0, 0))));
+        _cornersNote.VerticalAlignment = VerticalAlignment.Center;
         var chartPanel = Panel(Stack(H2("주행 데이터"),
             T("속도·누적 시간 차이·스로틀·브레이크를 트랙 거리 순으로 겹쳐 봅니다. 마우스를 올리면 지도에도 같은 지점이 표시됩니다.", 12, "Dim").With(M(0, 4, 0, 0)),
             _chart.With(M(0, 12, 0, 0))));
@@ -229,16 +237,33 @@ public sealed class CompareView : UserControl, IView
     {
         _map.Set(null, null, null, []);
         _chart.Set(null, null, [], []);
-        _corners.Clear();
+        _cornerRows = [];
+        FillCorners();
     }
 
     /// <summary>코너마다: 최저 속도(높은 쪽 굵게), 브레이크를 누가 몇 m 늦게 밟았는지, 그 코너에서 걸린 시간 차이.</summary>
     private void ShowCorners(LapTrace ta, LapTrace tb, IReadOnlyList<Corner> corners)
     {
+        _cornerRows = CornerCompare.Compare(ta, tb, corners);
+        _cornersAll = false;
+        FillCorners();
+    }
+
+    /// <summary>
+    /// 표 채우기. 코너가 많은 서킷(노르트슐라이페 등)은 표가 너무 길어지므로
+    /// 처음에는 시간 차이가 큰 코너 10개를 큰 순서로, 버튼을 누르면 전체를 코너 순서로 보여 준다.
+    /// </summary>
+    private void FillCorners()
+    {
         _corners.Clear();
-        var rows = CornerCompare.Compare(ta, tb, corners);
-        _cornersEmpty.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var r in rows)
+        var rows = _cornerRows;
+        _cornersEmpty.Visibility = rows.Count == 0 && _body.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+        bool many = rows.Count > CornerTop + 2;
+        var shown = many && !_cornersAll ? rows.OrderByDescending(r => Math.Abs(r.DeltaMs)).Take(CornerTop).ToList() : rows;
+        _cornersMore.Visibility = _cornersNote.Visibility = many ? Visibility.Visible : Visibility.Collapsed;
+        _cornersMore.Content = _cornersAll ? $"시간 차이가 큰 {CornerTop}개만" : $"전체 코너 {rows.Count}개 보기";
+        _cornersNote.Text = _cornersAll ? "코너 순서로 전부 보여 줍니다." : $"코너가 많아 시간 차이가 큰 {CornerTop}개를 큰 순서로 먼저 보여 줍니다.";
+        foreach (var r in shown)
         {
             string brake = r.BrakeLaterM switch
             {
