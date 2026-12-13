@@ -20,7 +20,9 @@ $installer = "build\AccLapTimer_${version}_x64-setup.exe"
 if (-not (Test-Path $installer)) { throw "$installer 가 없습니다. 먼저 scripts\build-installer.ps1 을 실행하세요." }
 if (-not $Notes) { $Notes = "$tag 업데이트" }
 
-gh release view $tag -R $repo *> $null
+# Windows PowerShell 5.1은 외부 명령이 stderr에 쓴 글자를 오류로 바꿔 멈추므로, gh 호출은 종료 코드로만 판단한다
+$ErrorActionPreference = "Continue"
+gh release view $tag -R $repo 2>&1 | Out-Null
 if ($LASTEXITCODE -eq 0) { throw "$tag 릴리스가 이미 있습니다. csproj의 <Version>을 올리세요." }
 
 $stable = Join-Path $env:TEMP "AccLapTimer-setup.exe"
