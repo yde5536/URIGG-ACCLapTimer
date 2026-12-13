@@ -14,6 +14,7 @@ public sealed class AppSettings
     public bool AlwaysOnTop { get; set; }
     public bool PbSound { get; set; } = true;
     public bool AutoUpdate { get; set; } = true;
+    public bool PurpleSound { get; set; } = true;
     public double? WindowWidth { get; set; }
     public double? WindowHeight { get; set; }
 
@@ -52,6 +53,7 @@ public sealed class AppServices : IDisposable
     public LapStore Store { get; private set; } = null!;
     public Recorder Recorder { get; private set; } = null!;
     public Updater Updater { get; } = new();
+    public PurpleWatcher Purple { get; private set; } = null!;
 
     /// <summary>설치 프로그램으로 설치된 실행 파일인지 (개발 중 실행에서는 자동 업데이트를 하지 않는다).</summary>
     public static bool IsInstalled =>
@@ -70,10 +72,14 @@ public sealed class AppServices : IDisposable
     private void OpenStore(string path)
     {
         Store = new LapStore(path);
+        Purple = new PurpleWatcher(Store);
         Recorder = new Recorder(Store) { SaveTraces = Settings.SaveTraces };
         Recorder.LapSaved += e => _ui.BeginInvoke(() =>
         {
-            if (e.IsPersonalBest && Settings.PbSound) Sound.PlayChime();
+            bool pbChime = e.IsPersonalBest && Settings.PbSound;
+            if (pbChime) Sound.PlayChime();
+            // 마지막 섹터는 랩이 끝나야 알 수 있다. 개인 최고 소리가 났으면 겹치지 않게 생략.
+            if (Purple.OnLapSaved(e) && Settings.PurpleSound && !pbChime) Sound.PlayPurple();
             LapSaved?.Invoke(e);
         });
         Recorder.Error += ex => System.Diagnostics.Debug.WriteLine(ex);
@@ -145,35 +151,42 @@ public static class AutoStart
     }
 }
 
-/// <summary>개인 최고 갱신 알림음. 소리 파일 없이 메모리에서 짧은 화음을 만들어 재생한다.</summary>
+/// <summary>
+/// 알림음. 소리 파일 없이 메모리에서 짧은 음을 만들어 재생한다.
+/// 개인 최고(두 음, 올라가는 화음)와 퍼플 섹터(짧고 높은 한 음)를 다르게 해 귀로 구분되게 했다.
+/// </summary>
 public static class Sound
 {
-    private static byte[]? _wav;
+    private static byte[]? _chime, _purple;
 
-    public static void PlayChime()
+    public static void PlayChime() => Play(_chime ??= Make([880, 1318.5], 0.18, 7));
+    public static void PlayPurple() => Play(_purple ??= Make([1568], 0.12, 14));
+
+    private static void Play(byte[] wav)
     {
-        _wav ??= MakeChime();
-        try { new SoundPlayer(new MemoryStream(_wav)).Play(); }
+        try { new SoundPlayer(new MemoryStream(wav)).Play(); }
         catch (Exception) { /* 소리 장치가 없으면 조용히 넘어간다 */ }
     }
 
-    private static byte[] MakeChime()
+    /// <param name="notes">차례로 울릴 음 높이(Hz)</param>
+    /// <param name="noteSec">음 하나의 간격(초)</param>
+    /// <param name="decay">소리가 줄어드는 빠르기 (클수록 짧게 끊김)</param>
+    private static byte[] Make(double[] notes, double noteSec, double decay)
     {
         const int rate = 44100;
-        double[] notes = [880, 1318.5];            // A5 → E6, 두 음을 짧게
-        int per = rate * 18 / 100, total = per * notes.Length + rate / 5;
+        int per = (int)(rate * noteSec), tail = rate / 5, total = per * notes.Length + tail;
         var samples = new short[total];
         for (int n = 0; n < notes.Length; n++)
-            for (int i = 0; i < per + rate / 5 && n * per + i < total; i++)
+            for (int i = 0; i < per + tail && n * per + i < total; i++)
             {
-                double t = (double)i / rate, env = Math.Exp(-t * 7) * Math.Min(1, t * 200);
+                double t = (double)i / rate, env = Math.Exp(-t * decay) * Math.Min(1, t * 200);
                 samples[n * per + i] += (short)(Math.Sin(2 * Math.PI * notes[n] * t) * env * 9000);
             }
         using var ms = new MemoryStream();
         using var w = new BinaryWriter(ms);
         w.Write("RIFF"u8); w.Write(36 + total * 2); w.Write("WAVEfmt "u8); w.Write(16); w.Write((short)1); w.Write((short)1);
         w.Write(rate); w.Write(rate * 2); w.Write((short)2); w.Write((short)16); w.Write("data"u8); w.Write(total * 2);
-        foreach (var s in samples) w.Write(s);
+        foreach (var v in samples) w.Write(v);
         return ms.ToArray();
     }
 }

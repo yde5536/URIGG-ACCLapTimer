@@ -34,7 +34,7 @@ public sealed record DominanceResult(
 
 public static class Dominance
 {
-    public const int DefaultMiniSectors = 150;
+    public const int DefaultMiniSectors = 25;   // 너무 잘게 나누면 얼룩덜룩해져 흐름이 안 보인다
 
     /// <summary>
     /// 트랙을 미니 섹터로 나누고, 각 구간을 지나는 데 걸린 시간을 비교한다.

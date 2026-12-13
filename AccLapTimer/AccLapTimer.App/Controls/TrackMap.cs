@@ -14,6 +14,7 @@ public sealed class TrackMap : FrameworkElement
     private LapTrace? _a, _b;
     private DominanceResult? _dom;
     private int[] _sectorIdx = [];
+    private IReadOnlyList<Corner> _corners = [];
     private int _hover = -1;
     private double _scale, _ox, _oy;
     private Point[] _pts = [];
@@ -30,9 +31,9 @@ public sealed class TrackMap : FrameworkElement
     }
 
     /// <summary>sectorIdx: 섹터 경계가 있는 주행 기록 칸 번호 (S2·S3 시작점).</summary>
-    public void Set(LapTrace? a, LapTrace? b, DominanceResult? dom, int[] sectorIdx)
+    public void Set(LapTrace? a, LapTrace? b, DominanceResult? dom, int[] sectorIdx, IReadOnlyList<Corner>? corners = null)
     {
-        _a = a; _b = b; _dom = dom; _sectorIdx = sectorIdx; _hover = -1;
+        _a = a; _b = b; _dom = dom; _sectorIdx = sectorIdx; _corners = corners ?? []; _hover = -1;
         InvalidateVisual();
     }
 
@@ -52,6 +53,8 @@ public sealed class TrackMap : FrameworkElement
         _pts = new Point[a.Points];
         for (int i = 0; i < a.Points; i++) _pts[i] = new Point(_ox - a.X[i] * _scale, _oy - a.Z[i] * _scale);
     }
+
+    private Corner? CornerAt(int idx) => _corners.FirstOrDefault(c => idx >= c.Start - 5 && idx <= c.End + 5);
 
     private int MiniAt(int idx)
     {
@@ -112,6 +115,8 @@ public sealed class TrackMap : FrameworkElement
             dc.DrawText(t, new Point(p.X + 9, p.Y - t.Height - 2));
         }
 
+        DrawCorners(dc);
+
         // 출발·결승선: 진행 방향에 수직인 흰 선 (글자는 길과 겹쳐 읽기 어려워 넣지 않는다)
         var p0 = _pts[0]; var p1 = _pts[Math.Min(5, _pts.Length - 1)];
         var dir = p1 - p0;
@@ -124,6 +129,67 @@ public sealed class TrackMap : FrameworkElement
         }
 
         if (_hover >= 0) DrawTip(dc, _hover);
+    }
+
+    /// <summary>
+    /// 코너 번호: 가장 느렸던 지점 가까이에 작은 원으로 표시한다.
+    /// 바깥쪽(앞뒤 지점을 이은 선의 가운데에서 멀어지는 방향)부터 둘레로 돌아가며 자리를 찾고,
+    /// 길이나 다른 번호와 겹치지 않는 가장 가까운 자리를 쓴다. 멀어졌으면 가는 선으로 이어 준다.
+    /// </summary>
+    private void DrawCorners(DrawingContext dc)
+    {
+        // 섹터 표시(원과 "S2" 글자 자리)와도 겹치지 않게 미리 넣어 둔다
+        var placed = new List<Point>();
+        foreach (int si in _sectorIdx)
+        {
+            var sp = _pts[Math.Clamp(si, 0, _pts.Length - 1)];
+            placed.Add(sp); placed.Add(new Point(sp.X + 17, sp.Y - 11));
+        }
+        var fill = Ui.Br("InnerBg"); var ring = new Pen(Ui.Br("InputLine"), 1); var ink = Ui.Br("Ink");
+        var leader = new Pen(Ui.Br("Dim"), 1);
+        int last = _pts.Length - 1;
+        foreach (var c in _corners)
+        {
+            var apex = _pts[c.Apex];
+            var before = _pts[Math.Max(0, c.Apex - 10)]; var after = _pts[Math.Min(last, c.Apex + 10)];
+            var outward = apex - new Point((before.X + after.X) / 2, (before.Y + after.Y) / 2);
+            if (outward.Length < 0.5) { var d = after - before; outward = new Vector(-d.Y, d.X); }
+            if (outward.Length < 1e-6) continue;
+            outward.Normalize();
+
+            Point? pos = null;
+            foreach (double dist in new[] { 18.0, 26, 34, 44 })
+            {
+                foreach (double deg in new[] { 0.0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180 })
+                {
+                    double r = deg * Math.PI / 180;
+                    var dir = new Vector(outward.X * Math.Cos(r) - outward.Y * Math.Sin(r), outward.X * Math.Sin(r) + outward.Y * Math.Cos(r));
+                    var cand = apex + dir * dist;
+                    if (placed.Any(p => (p - cand).Length < 21)) continue;
+                    if (NearTrack(cand, 14)) continue;
+                    pos = cand;
+                    break;
+                }
+                if (pos != null) break;
+            }
+            var at = pos ?? apex + outward * 18;
+            placed.Add(at);
+            if ((at - apex).Length > 23) dc.DrawLine(leader, apex + (at - apex) / (at - apex).Length * 6, at - (at - apex) / (at - apex).Length * 9.5);
+            dc.DrawEllipse(fill, ring, at, 9.5, 9.5);
+            var t = Text(c.Number.ToString(), 11, ink);
+            dc.DrawText(t, new Point(at.X - t.Width / 2, at.Y - t.Height / 2));
+        }
+    }
+
+    private bool NearTrack(Point p, double minDist)
+    {
+        double m2 = minDist * minDist;
+        foreach (var q in _pts)
+        {
+            double dx = q.X - p.X, dy = q.Y - p.Y;
+            if (dx * dx + dy * dy < m2) return true;
+        }
+        return false;
     }
 
     private StreamGeometry Poly(int from, int to)
@@ -147,7 +213,7 @@ public sealed class TrackMap : FrameworkElement
         var muted = Ui.Br("Muted");
         var lines = new[]
         {
-            Text($"구간 {k + 1} / {_dom.MiniSectors} · 진행 {idx * 100.0 / _pts.Length:0}%", 12, muted),
+            Text(CornerAt(idx) is Corner c ? $"코너 {c.Number} · 구간 {k + 1} / {_dom.MiniSectors}" : $"구간 {k + 1} / {_dom.MiniSectors} · 진행 {idx * 100.0 / _pts.Length:0}%", 12, muted),
             Text($"랩 A  {_a!.Speed[idx],5:0} km/h", 13, ABrush, mono: true),
             Text($"랩 B  {_b!.Speed[idx],5:0} km/h", 13, BBrush, mono: true),
             Text(Math.Abs(d) < 0.5 ? "이 구간 차이 없음" : $"이 구간 {(d < 0 ? "랩 A" : "랩 B")}가 {Math.Abs(d) / 1000:0.000}초 빠름", 12, Ui.Br("Ink")),

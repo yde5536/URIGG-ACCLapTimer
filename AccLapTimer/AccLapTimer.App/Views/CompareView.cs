@@ -161,7 +161,7 @@ public sealed class CompareView : UserControl, IView
                 int i = Array.FindIndex(ta.Time, t => t >= cum);
                 if (i > 0) idx.Add(i);
             }
-        _map.Set(ta, tb, dom, [.. idx]);
+        _map.Set(ta, tb, dom, [.. idx], Corners.Detect(ta));
     }
 
     private void SectorRow(string name, int? a, int? b)

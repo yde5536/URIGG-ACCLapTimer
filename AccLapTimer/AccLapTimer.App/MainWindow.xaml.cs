@@ -55,6 +55,7 @@ public partial class MainWindow : Window
     private void Tick()
     {
         var st = _svc.Recorder.State;
+        if (_svc.Purple.OnTick(st) && _svc.Settings.PurpleSound) Sound.PlayPurple();
         if (Host.Content == _drive) _drive.Tick(st);
         if (Host.Content == _settings) _settings.Tick(st);
         if (_shownState != st.State) { _shownState = st.State; SetStatus(st.State); }

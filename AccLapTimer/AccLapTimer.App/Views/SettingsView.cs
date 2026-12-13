@@ -14,7 +14,7 @@ public sealed class SettingsView : UserControl, IView
     private readonly AppServices _svc;
     private readonly TextBlock _dbPath = T("", 13, mono: true);
     private readonly TextBlock _conn = T("", 13);
-    private readonly CheckBox _traces = Switch(), _top = Switch(), _auto = Switch(), _sound = Switch(), _autoUpdate = Switch();
+    private readonly CheckBox _traces = Switch(), _top = Switch(), _auto = Switch(), _sound = Switch(), _purple = Switch(), _autoUpdate = Switch();
     private readonly TextBlock _updateStatus = T("", 13, "Muted");
     private readonly Button _updateButton;
     private bool _loading;
@@ -40,7 +40,8 @@ public sealed class SettingsView : UserControl, IView
             Option(_traces, "주행 기록 저장", "랩마다 위치별 시간·속도를 함께 저장합니다 (랩당 약 24KB). 비교 탭의 트랙 도미넌스에 필요합니다."),
             Option(_top, "항상 위에 표시", "게임을 창 모드로 띄워 두고 옆에 이 창을 둘 때 편합니다."),
             Option(_auto, "Windows 시작 시 자동 실행", "켜 두면 게임을 시작할 때 따로 실행하지 않아도 기록됩니다."),
-            Option(_sound, "개인 최고 갱신 시 알림음", "", Button("미리 듣기", "Btn", (_, _) => Sound.PlayChime()))));
+            Option(_sound, "개인 최고 갱신 시 알림음", "", Button("미리 듣기", "Btn", (_, _) => Sound.PlayChime())),
+            Option(_purple, "퍼플 섹터 알림음", "이번 세션에서 가장 빠른 섹터를 달리면 짧게 울립니다.", Button("미리 듣기", "Btn", (_, _) => Sound.PlayPurple()))));
 
         // 업데이트
         _updateButton = Button("업데이트 확인", "Btn", async (_, _) => await UpdateClicked());
@@ -64,11 +65,12 @@ public sealed class SettingsView : UserControl, IView
         _traces.Checked += (_, _) => Apply(); _traces.Unchecked += (_, _) => Apply();
         _top.Checked += (_, _) => Apply(); _top.Unchecked += (_, _) => Apply();
         _sound.Checked += (_, _) => Apply(); _sound.Unchecked += (_, _) => Apply();
+        _purple.Checked += (_, _) => Apply(); _purple.Unchecked += (_, _) => Apply();
         _auto.Checked += (_, _) => SetAuto(true); _auto.Unchecked += (_, _) => SetAuto(false);
 
         Content = Stack(db, opts.With(M(0, 16, 0, 0)), update.With(M(0, 16, 0, 0)), info.With(M(0, 16, 0, 0)));
         MaxWidth = 820;
-        HorizontalAlignment = HorizontalAlignment.Left;
+        HorizontalAlignment = HorizontalAlignment.Center;
     }
 
     private static CheckBox Switch() => new() { Style = St("Switch"), VerticalAlignment = VerticalAlignment.Center };
@@ -102,6 +104,7 @@ public sealed class SettingsView : UserControl, IView
         _top.IsChecked = _svc.Settings.AlwaysOnTop;
         _sound.IsChecked = _svc.Settings.PbSound;
         _autoUpdate.IsChecked = _svc.Settings.AutoUpdate;
+        _purple.IsChecked = _svc.Settings.PurpleSound;
         ShowUpdate();
         try { _auto.IsChecked = AutoStart.IsEnabled; } catch (Exception) { _auto.IsEnabled = false; }
         _loading = false;
@@ -129,6 +132,7 @@ public sealed class SettingsView : UserControl, IView
         st.AlwaysOnTop = _top.IsChecked == true;
         st.PbSound = _sound.IsChecked == true;
         st.AutoUpdate = _autoUpdate.IsChecked == true;
+        st.PurpleSound = _purple.IsChecked == true;
         st.Save();
         _svc.Recorder.SaveTraces = st.SaveTraces;
         if (Window.GetWindow(this) is Window w) w.Topmost = st.AlwaysOnTop;
