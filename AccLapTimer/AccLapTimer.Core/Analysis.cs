@@ -169,6 +169,38 @@ public static class Format
         _ => id.Length > 0 ? char.ToUpper(id[0]) + id[1..].Replace('_', ' ') : id,
     };
 
+    /// <summary>서킷 정식 명칭과 나라 (트랙 지도 머리글용). 모르는 서킷은 null.</summary>
+    public static (string Official, string Country)? Circuit(string id) => id switch
+    {
+        "monza" => ("Autodromo Nazionale Monza", "이탈리아"),
+        "spa" => ("Circuit de Spa-Francorchamps", "벨기에"),
+        "nurburgring" => ("Nürburgring GP-Strecke", "독일"),
+        "nurburgring_24h" => ("Nürburgring 24h (GP-Strecke + Nordschleife)", "독일"),
+        "nordschleife" => ("Nürburgring Nordschleife", "독일"),
+        "silverstone" => ("Silverstone Circuit", "영국"),
+        "brands_hatch" => ("Brands Hatch Circuit", "영국"),
+        "oulton_park" => ("Oulton Park Circuit", "영국"),
+        "donington" => ("Donington Park", "영국"),
+        "snetterton" => ("Snetterton Circuit", "영국"),
+        "barcelona" => ("Circuit de Barcelona-Catalunya", "스페인"),
+        "valencia" => ("Circuit Ricardo Tormo", "스페인"),
+        "hungaroring" => ("Hungaroring", "헝가리"),
+        "misano" => ("Misano World Circuit Marco Simoncelli", "이탈리아"),
+        "imola" => ("Autodromo Internazionale Enzo e Dino Ferrari", "이탈리아"),
+        "paul_ricard" => ("Circuit Paul Ricard", "프랑스"),
+        "zandvoort" => ("Circuit Zandvoort", "네덜란드"),
+        "zolder" => ("Circuit Zolder", "벨기에"),
+        "kyalami" => ("Kyalami Grand Prix Circuit", "남아프리카공화국"),
+        "laguna_seca" => ("WeatherTech Raceway Laguna Seca", "미국"),
+        "cota" => ("Circuit of the Americas", "미국"),
+        "indianapolis" => ("Indianapolis Motor Speedway", "미국"),
+        "watkins_glen" => ("Watkins Glen International", "미국"),
+        "mount_panorama" => ("Mount Panorama Circuit", "호주"),
+        "suzuka" => ("Suzuka International Racing Course", "일본"),
+        "red_bull_ring" => ("Red Bull Ring", "오스트리아"),
+        _ => null,
+    };
+
     public static string Session(string s) => s switch
     {
         "PRACTICE" => "연습", "QUALIFY" => "예선", "RACE" => "레이스", "HOTLAP" => "핫랩", "TIME_ATTACK" => "타임어택",

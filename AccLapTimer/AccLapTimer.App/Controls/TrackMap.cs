@@ -22,6 +22,9 @@ public sealed class TrackMap : FrameworkElement
     public Brush ABrush { get; set; } = Brushes.DodgerBlue;
     public Brush BBrush { get; set; } = Brushes.Orange;
 
+    /// <summary>ACC 서킷 이름(monza 등). 지도 왼쪽 위 머리글(서킷 이름 · 정식 명칭 · 나라·길이·코너 수)에 쓴다.</summary>
+    public string TrackId { get; set; } = "";
+
     public TrackMap()
     {
         Height = 480;
@@ -62,6 +65,49 @@ public sealed class TrackMap : FrameworkElement
         _oy = pad + (h - (maxZ - minZ) * _scale) / 2 + maxZ * _scale;
         _pts = new Point[a.Points];
         for (int i = 0; i < a.Points; i++) _pts[i] = new Point(_ox - a.X[i] * _scale, _oy - a.Z[i] * _scale);
+
+        // 머리글과 겹치면 길을 오른쪽으로 민다 (오른쪽 여백이 허락하는 만큼)
+        var head = HeaderRect();
+        if (head.IsEmpty) return;
+        double left = _pts.Min(p => p.X), right = _pts.Max(p => p.X);
+        bool overlaps = _pts.Any(p => p.Y < head.Bottom + 10 && p.X < head.Right + 24);
+        if (!overlaps) return;
+        double shift = Math.Min(head.Right + 24 - left, ActualWidth - pad - right);
+        if (shift <= 0) return;
+        _ox += shift;
+        for (int i = 0; i < _pts.Length; i++) _pts[i].X += shift;
+    }
+
+    private (FormattedText Name, FormattedText Official, FormattedText Facts)? Header()
+    {
+        if (_a == null || TrackId.Length == 0) return null;
+        var info = Format.Circuit(TrackId);
+        double km = Corners.LengthM(_a) / 1000;
+        var facts = new List<string>();
+        if (info is var (_, country)) facts.Add(country);
+        if (km > 0.5) facts.Add($"{km:0.00} km");
+        if (_corners.Count > 0) facts.Add($"코너 {_corners.Count}");
+        return (Text(Format.Track(TrackId), 30, Ui.Br("Ink"), bold: true),
+                Text(info?.Official ?? "", 13, Ui.Br("Muted")),
+                Text(string.Join("  ·  ", facts), 12, Ui.Br("Dim")));
+    }
+
+    private Rect HeaderRect()
+    {
+        if (Header() is not var (n, o, f)) return Rect.Empty;
+        return new Rect(0, 0, Math.Max(n.Width, Math.Max(o.Width, f.Width)), n.Height + 2 + o.Height + 10 + f.Height);
+    }
+
+    /// <summary>머리글: 큰 서킷 이름, 그 아래 정식 명칭, 짧은 선, 나라 · 길이(주행 기록으로 잰 값) · 코너 수.</summary>
+    private void DrawHeader(DrawingContext dc)
+    {
+        if (Header() is not var (n, o, f)) return;
+        dc.DrawText(n, new Point(0, 0));
+        double y = n.Height + 2;
+        if (o.Width > 0) { dc.DrawText(o, new Point(1, y)); y += o.Height; }
+        y += 6;
+        dc.DrawRectangle(ABrush, null, new Rect(1, y, 22, 2));
+        dc.DrawText(f, new Point(1, y + 6));
     }
 
     private Corner? CornerAt(int idx) => _corners.FirstOrDefault(c => idx >= c.Start - 5 && idx <= c.End + 5);
@@ -102,6 +148,7 @@ public sealed class TrackMap : FrameworkElement
             return;
         }
         Layout();
+        DrawHeader(dc);
 
         // 바탕 길 (조금 두껍게) 위에 구간별 색
         dc.DrawGeometry(null, new Pen(Ui.Br("Line"), 12) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, Poly(0, _pts.Length - 1));

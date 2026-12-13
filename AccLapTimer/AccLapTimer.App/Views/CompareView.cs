@@ -219,6 +219,7 @@ public sealed class CompareView : UserControl, IView
                 if (i > 0) idx.Add(i);
             }
         var corners = Corners.Detect(ta);
+        _map.TrackId = ia.Lap.Track;
         _map.Set(ta, tb, dom, [.. idx], corners);
         _chart.Set(ta, tb, [.. idx], corners);
         ShowCorners(ta, tb, corners);
