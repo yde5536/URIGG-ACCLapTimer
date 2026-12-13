@@ -45,11 +45,12 @@ public sealed class TrackMap : FrameworkElement
         const double pad = 28;
         double w = Math.Max(10, ActualWidth - pad * 2), h = Math.Max(10, ActualHeight - pad * 2);
         _scale = Math.Min(w / Math.Max(1, maxX - minX), h / Math.Max(1, maxZ - minZ));
-        // 가운데 정렬. 게임 좌표의 z는 화면 아래쪽이 +가 되도록 뒤집어 위에서 내려다본 모양으로.
-        _ox = pad + (w - (maxX - minX) * _scale) / 2 - minX * _scale;
+        // 가운데 정렬. 위에서 내려다본 모양이 되려면 게임 좌표의 x와 z를 둘 다 뒤집어야 한다
+        // (게임은 왼손 좌표계라 x를 그대로 쓰면 좌우가 바뀐다. 몬차가 시계 반대 방향으로 그려져서 확인).
+        _ox = pad + (w - (maxX - minX) * _scale) / 2 + maxX * _scale;
         _oy = pad + (h - (maxZ - minZ) * _scale) / 2 + maxZ * _scale;
         _pts = new Point[a.Points];
-        for (int i = 0; i < a.Points; i++) _pts[i] = new Point(_ox + a.X[i] * _scale, _oy - a.Z[i] * _scale);
+        for (int i = 0; i < a.Points; i++) _pts[i] = new Point(_ox - a.X[i] * _scale, _oy - a.Z[i] * _scale);
     }
 
     private int MiniAt(int idx)
@@ -111,16 +112,15 @@ public sealed class TrackMap : FrameworkElement
             dc.DrawText(t, new Point(p.X + 9, p.Y - t.Height - 2));
         }
 
-        // 출발·결승선: 진행 방향에 수직인 흰 막대
+        // 출발·결승선: 진행 방향에 수직인 흰 선 (글자는 길과 겹쳐 읽기 어려워 넣지 않는다)
         var p0 = _pts[0]; var p1 = _pts[Math.Min(5, _pts.Length - 1)];
         var dir = p1 - p0;
         if (dir.Length > 0)
         {
             dir.Normalize();
-            var n = new Vector(-dir.Y, dir.X) * 11;
-            dc.DrawLine(new Pen(ink, 4), p0 - n, p0 + n);
-            var t = Text("출발 / 결승", 12, ink);
-            dc.DrawText(t, p0 + n * 1.3 + new Vector(4, -t.Height / 2));
+            var n = new Vector(-dir.Y, dir.X) * 13;
+            dc.DrawLine(new Pen(Ui.Br("PanelBg"), 7) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, p0 - n, p0 + n);
+            dc.DrawLine(new Pen(ink, 3) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, p0 - n, p0 + n);
         }
 
         if (_hover >= 0) DrawTip(dc, _hover);

@@ -59,6 +59,8 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{#AppName} 실행"; Flags: nowait postinstall skipifsilent
+; 앱 안에서 자동 업데이트할 때는 조용히(/SILENT) 설치되므로, 끝나면 새 버전을 바로 다시 띄운다
+Filename: "{app}\{#AppExe}"; Flags: nowait; Check: WizardSilent
 
 ; 랩 기록(문서\ACC 랩타임 기록기\laps.db)과 설정(%APPDATA%\AccLapTimer)은 제거해도 남긴다.
 ; 다시 설치하면 기록을 그대로 이어 쓸 수 있게 하려고.

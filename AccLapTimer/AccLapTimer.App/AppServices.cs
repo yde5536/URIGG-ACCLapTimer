@@ -13,6 +13,7 @@ public sealed class AppSettings
     public bool SaveTraces { get; set; } = true;
     public bool AlwaysOnTop { get; set; }
     public bool PbSound { get; set; } = true;
+    public bool AutoUpdate { get; set; } = true;
     public double? WindowWidth { get; set; }
     public double? WindowHeight { get; set; }
 
@@ -50,6 +51,11 @@ public sealed class AppServices : IDisposable
     public AppSettings Settings { get; } = AppSettings.Load();
     public LapStore Store { get; private set; } = null!;
     public Recorder Recorder { get; private set; } = null!;
+    public Updater Updater { get; } = new();
+
+    /// <summary>설치 프로그램으로 설치된 실행 파일인지 (개발 중 실행에서는 자동 업데이트를 하지 않는다).</summary>
+    public static bool IsInstalled =>
+        Path.GetDirectoryName(Environment.ProcessPath) is { } dir && File.Exists(Path.Combine(dir, "unins000.exe"));
 
     /// <summary>랩이 저장됐을 때 (화면 스레드에서 호출된다).</summary>
     public event Action<LapSaved>? LapSaved;
@@ -91,6 +97,27 @@ public sealed class AppServices : IDisposable
     }
 
     public void NotifyDataChanged() => DataChanged?.Invoke();
+
+    /// <summary>
+    /// 자동 업데이트: 켜자마자, 그 뒤로 6시간마다 새 버전을 확인한다.
+    /// 새 버전이 있으면 받아 두고, 주행 중(주행·일시정지)이 아닐 때 설치한다. 설치하면 프로그램이 다시 켜진다.
+    /// </summary>
+    public async void StartAutoUpdate()
+    {
+        if (!IsInstalled) return;
+        await Task.Delay(TimeSpan.FromSeconds(5));     // 켜는 동안은 화면을 먼저 띄운다
+        while (true)
+        {
+            if (Settings.AutoUpdate && await Updater.CheckAsync() != null && await Updater.DownloadAsync() is string path)
+            {
+                while (Recorder.State.State is GameState.Live or GameState.Pause)
+                    await Task.Delay(TimeSpan.FromSeconds(5));
+                Updater.InstallAndExit(path);
+                return;
+            }
+            await Task.Delay(TimeSpan.FromHours(6));
+        }
+    }
 
     public void Dispose() => Recorder.Dispose();
 }

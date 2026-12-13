@@ -49,6 +49,7 @@ public partial class MainWindow : Window
 
         Show(_drive);
         Tick();
+        _svc.StartAutoUpdate();
     }
 
     private void Tick()
