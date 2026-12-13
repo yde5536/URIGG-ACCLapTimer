@@ -36,6 +36,7 @@ public static class AccLayout
         public const int Status = 4;              // 0 OFF, 1 REPLAY, 2 LIVE, 3 PAUSE
         public const int Session = 8;             // 세션 종류
         public const int CompletedLaps = 132;     // 늘어나는 순간 = 랩 완주
+        public const int RacePosition = 136;      // 순위 (타이밍 위젯 표시용)
         public const int ICurrentTime = 140;      // 현재 랩 진행 시간(ms)
         public const int ILastTime = 144;         // 직전 랩 시간(ms)
         public const int IBestTime = 148;

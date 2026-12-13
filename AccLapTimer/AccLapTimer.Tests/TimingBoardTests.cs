@@ -47,6 +47,7 @@ public class TimingBoardTests : IDisposable
         Assert.False(v.Running);
         Assert.Equal(Pace.Purple, v.SectorPace[2]);
         Assert.Equal(Pace.Purple, v.LapPace);
+        Assert.Equal(103900, v.TargetMs);                 // 목표 기록도 새 세션 최고로
 
         // 몇 초 뒤에는 다시 진행 중인 랩
         v = board.Update(Live(sid, 4, 9000, 0.1f, []), now.AddSeconds(10));

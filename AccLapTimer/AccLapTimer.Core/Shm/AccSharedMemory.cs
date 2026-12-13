@@ -10,7 +10,7 @@ public sealed record AccSnapshot(
     int CompletedLaps, int CurrentTimeMs, int LastTimeMs, int BestTimeMs,
     int SectorIndex, int LastSectorMs, bool InPit, bool InPitLane, bool IsValidLap,
     float Position, float X, float Z, float SpeedKmh, float Gas, float Brake,
-    string Tyre, string Track, string Car, string Player, int SectorCount);
+    string Tyre, string Track, string Car, string Player, int SectorCount, int RacePosition = 0, string Surname = "");
 
 /// <summary>
 /// ACC 공유 메모리를 읽기 전용으로 연다.
@@ -130,7 +130,9 @@ public sealed class AccSharedMemory : IDisposable
             Player: string.Join(" ", new[] { WStr(st, AccLayout.Static.PlayerName), WStr(st, AccLayout.Static.PlayerSurname) }
                 .Where(x => x.Length > 0)),
             // 가끔 0이 들어올 수 있어, 그때는 ACC 기본값 3을 쓴다.
-            SectorCount: sectors is >= 1 and <= 10 ? sectors : 3);
+            SectorCount: sectors is >= 1 and <= 10 ? sectors : 3,
+            RacePosition: I(gfx, AccLayout.Graphics.RacePosition),
+            Surname: WStr(st, AccLayout.Static.PlayerSurname));
     }
 
     /// <summary>wchar_t[33] 문자열 읽기 (UTF-16, NUL에서 끊는다).</summary>

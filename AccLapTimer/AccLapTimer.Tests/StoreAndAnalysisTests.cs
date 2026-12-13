@@ -138,7 +138,8 @@ public class StoreAndAnalysisTests : IDisposable
         I(gfx, AccLayout.Graphics.ActiveCars, 2); I(gfx, AccLayout.Graphics.PlayerCarId, 5);
         I(gfx, AccLayout.Graphics.CarId + 4, 5);   // 플레이어는 1번 칸
         F(gfx, AccLayout.Graphics.CarCoordinates + 12, -131.1f); F(gfx, AccLayout.Graphics.CarCoordinates + 20, 668.7f);
-        I(gfx, AccLayout.Graphics.IsValidLap, 1);
+        I(gfx, AccLayout.Graphics.IsValidLap, 1); I(gfx, AccLayout.Graphics.RacePosition, 4);
+        W(st, AccLayout.Static.PlayerSurname, "Kim");
         W(st, AccLayout.Static.Track, "monza"); W(st, AccLayout.Static.CarModel, "ferrari_296_gt3"); I(st, AccLayout.Static.SectorCount, 3);
 
         var s = AccSharedMemory.Parse(phy, gfx, st);
@@ -146,5 +147,6 @@ public class StoreAndAnalysisTests : IDisposable
         Assert.Equal(("dry_compound", "monza", "ferrari_296_gt3", 3), (s.Tyre, s.Track, s.Car, s.SectorCount));
         Assert.Equal((-131.1f, 668.7f, 0.8307f, 201.5f), (s.X, s.Z, s.Position, s.SpeedKmh));
         Assert.True(s.IsValidLap);
+        Assert.Equal((4, "Kim"), (s.RacePosition, s.Surname));
     }
 }

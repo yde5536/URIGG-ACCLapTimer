@@ -10,7 +10,8 @@ public enum Pace { None, Purple, Green, Yellow }
 /// <summary>위젯에 그릴 한 순간의 내용.</summary>
 public sealed record TimingView(
     bool Driving, int LapNumber, int TimeMs, bool Running, bool LapValid, float? DeltaMs,
-    int?[] Sectors, Pace[] SectorPace, int CurrentSector, Pace[] Minis, Pace LapPace, string Note);
+    int?[] Sectors, Pace[] SectorPace, int CurrentSector, Pace[] Minis, Pace LapPace, string Note,
+    int RacePosition = 0, string Driver = "", string Tyre = "", string Car = "", int? TargetMs = null, string TargetLabel = "");
 
 /// <summary>
 /// 타이밍 위젯용 계산: 섹터와 미니 섹터(섹터마다 6칸)의 시간을 재고 색을 정한다.
@@ -29,7 +30,8 @@ public sealed class TimingBoard(LapStore store)
     private float[] _bounds = Even();              // 미니 섹터 경계 위치 (Minis + 1개)
     private int?[] _bestSec = new int?[3], _prevSec = new int?[3];
     private float?[] _bestMini = new float?[Minis], _prevMini = new float?[Minis];
-    private int? _bestLap, _prevLap;
+    private int? _bestLap, _prevLap, _pbLap;
+    private LiveState? _live;
 
     private int _lap = -1;
     private float?[] _cross = new float?[Minis + 1];   // 경계를 지난 시각(ms)
@@ -49,6 +51,7 @@ public sealed class TimingBoard(LapStore store)
                 _ => "메뉴",
             });
 
+        _live = s;
         if (_combo != (s.Track, s.Car)) { _combo = (s.Track, s.Car); _sessionId = s.SessionId; Reload(); }
         else if (s.SessionId != _sessionId) { _sessionId = s.SessionId; Reload(); }
 
@@ -81,8 +84,8 @@ public sealed class TimingBoard(LapStore store)
             pace[i] = s.LapValid ? Judge(sectors[i]!.Value, _bestSec[i], _prevSec[i]) : Pace.None;
         }
         int cur = Math.Min(2, splits.Length);
-        return new TimingView(true, s.LapNumber, s.CurrentMs, true, s.LapValid, s.DeltaMs,
-            sectors, pace, cur, MiniPaces(_cross, null, s.LapValid), Pace.None, "");
+        return Decorate(new TimingView(true, s.LapNumber, s.CurrentMs, true, s.LapValid, s.DeltaMs,
+            sectors, pace, cur, MiniPaces(_cross, null, s.LapValid), Pace.None, ""));
     }
 
     /// <summary>랩이 저장됐을 때: 그 랩 결과를 잠시 보여 주고, 기준을 새로 읽는다.</summary>
@@ -103,12 +106,26 @@ public sealed class TimingBoard(LapStore store)
                 pace[i] = clean ? Judge(sm[i], _bestSec[i], _prevSec[i]) : Pace.None;
             }
         var lapPace = clean ? Judge(r.LapTimeMs, _bestLap, _prevLap) : Pace.None;
-        var view = new TimingView(true, r.LapNumber, r.LapTimeMs, false, r.IsValid, null, sectors, pace, 3,
-            MiniPaces(cross, r.LapTimeMs, clean), lapPace, r.IsValid ? (r.IsPitLap ? "피트 랩" : "") : "무효 랩");
-        _hold = (now + Hold, view);
+        var view = Decorate(new TimingView(true, r.LapNumber, r.LapTimeMs, false, r.IsValid, null, sectors, pace, 3,
+            MiniPaces(cross, r.LapTimeMs, clean), lapPace, r.IsValid ? (r.IsPitLap ? "피트 랩" : "") : "무효 랩"));
         _finished = null;
         _sessionId = e.SessionId;
         Reload();
+        // 색은 이 랩 전 기준으로 정했고, 목표 기록은 이 랩까지 반영해 보여 준다 (세션 최고를 갱신했으면 새 기록)
+        var after = Decorate(view);
+        _hold = (now + Hold, view with { TargetMs = after.TargetMs, TargetLabel = after.TargetLabel });
+    }
+
+    /// <summary>순위·이름·타이어와 목표 기록(세션 최고, 없으면 개인 최고)을 붙인다.</summary>
+    private TimingView Decorate(TimingView v)
+    {
+        var s = _live;
+        (int? target, string label) = _bestLap is int b ? (b, "SESSION BEST") : _pbLap is int p ? (p, "PERSONAL BEST") : ((int?)null, "");
+        return v with
+        {
+            RacePosition = s?.RacePosition ?? 0, Driver = s?.Driver ?? "", Tyre = s?.Tyre ?? "", Car = s?.Car ?? "",
+            TargetMs = target, TargetLabel = label,
+        };
     }
 
     private Pace[] MiniPaces(float?[] cross, int? lapMs, bool valid)
@@ -148,8 +165,9 @@ public sealed class TimingBoard(LapStore store)
     private void Reload()
     {
         _bestSec = new int?[3]; _prevSec = new int?[3]; _bestMini = new float?[Minis]; _prevMini = new float?[Minis];
-        _bestLap = _prevLap = null;
+        _bestLap = _prevLap = _pbLap = null;
         if (_combo is not var (track, car)) return;
+        _pbLap = store.BestLap(track, car)?.LapTimeMs;
 
         var laps = _sessionId is long id ? store.SessionLaps(id).Where(l => l.IsClean).ToList() : [];
         _bestSec = Stats.Summarize(laps).BestSectors;

@@ -63,7 +63,7 @@ try
     Idle(3, AccLayout.StatusOff);
 
     W(st, AccLayout.Static.Track, track); W(st, AccLayout.Static.CarModel, car);
-    W(st, AccLayout.Static.PlayerName, "Test"); I(st, AccLayout.Static.SectorCount, 3);
+    W(st, AccLayout.Static.PlayerName, "Test"); W(st, AccLayout.Static.PlayerSurname, "Driver"); I(st, AccLayout.Static.SectorCount, 3);
     I(gfx, AccLayout.Graphics.Session, 0);
     I(gfx, AccLayout.Graphics.ILastTime, AccLayout.InvalidTime); I(gfx, AccLayout.Graphics.IBestTime, AccLayout.InvalidTime);
     I(gfx, AccLayout.Graphics.IsValidLap, 1);
@@ -114,7 +114,7 @@ try
         // 결승선 통과: 완주 랩 수와 직전 랩타임 갱신
         completed++;
         best = Math.Min(best, lapMs);
-        I(gfx, AccLayout.Graphics.CompletedLaps, completed);
+        I(gfx, AccLayout.Graphics.CompletedLaps, completed); I(gfx, AccLayout.Graphics.RacePosition, 1);
         I(gfx, AccLayout.Graphics.ILastTime, lapMs); I(gfx, AccLayout.Graphics.IBestTime, best);
         I(gfx, AccLayout.Graphics.LastSectorTime, sectors[2]);
         I(gfx, AccLayout.Graphics.CurrentSectorIndex, 0);

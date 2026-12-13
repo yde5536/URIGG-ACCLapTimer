@@ -9,7 +9,8 @@ public enum GameState { Waiting, Menu, Replay, Live, Pause }
 public sealed record LiveState(
     GameState State, string Track = "", string Car = "", string Session = "", string Tyre = "",
     int LapNumber = 0, int CurrentMs = 0, int SectorIndex = 0, int[]? Splits = null, bool LapValid = true,
-    float? DeltaMs = null, int?[]? PbSectors = null, long? SessionId = null, float Position = 0);
+    float? DeltaMs = null, int?[]? PbSectors = null, long? SessionId = null, float Position = 0,
+    int RacePosition = 0, string Driver = "");
 
 /// <summary>랩 하나가 저장됐을 때 화면에 알려 주는 내용.</summary>
 public sealed record LapSaved(LapRecord Record, long LapId, long SessionId, int? PrevBestMs, bool IsPersonalBest);
@@ -147,7 +148,8 @@ public sealed class Recorder : IDisposable
             s.Status == AccLayout.StatusPause ? GameState.Pause : GameState.Live,
             s.Track, s.Car, AccLayout.SessionName(s.Session), s.Tyre,
             s.CompletedLaps + 1, s.CurrentTimeMs, s.SectorIndex, [.. _tracker.CurrentSplits], _tracker.CurrentLapValid,
-            delta, _pb?.Sectors, sid == 0 ? null : sid, s.Position);
+            delta, _pb?.Sectors, sid == 0 ? null : sid, s.Position,
+            s.RacePosition, s.Surname.Length > 0 ? s.Surname : s.Player);
     }
 
     private void LoadPb(string track, string car)
