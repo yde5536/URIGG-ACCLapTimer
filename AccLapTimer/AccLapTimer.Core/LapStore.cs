@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Microsoft.Data.Sqlite;
 
 namespace AccLapTimer.Core;
@@ -197,6 +197,18 @@ public sealed class LapStore
     public LapRow? BestLapWithTrace(string track, string car) =>
         QueryLaps($"WHERE l.track=$t AND l.car_model=$c AND {Clean} AND EXISTS(SELECT 1 FROM lap_traces t WHERE t.lap_id=l.id) ORDER BY l.lap_time_ms LIMIT 1",
             ("$t", track), ("$c", car)).FirstOrDefault();
+
+    /// <summary>
+    /// 미니 섹터 기준 이론 최고 (주행 기록이 있는 랩으로). 주행 기록 없는 랩이 섹터 최고를 가진 경우도 있으므로
+    /// 섹터 기준 이론 최고보다 느리게 나오면 섹터 기준을 쓴다. Mini = 미니 섹터 기준으로 계산했는지.
+    /// </summary>
+    public (int? Ms, bool Mini) Ideal(IReadOnlyCollection<LapRow> used, int? sectorIdeal)
+    {
+        var traces = used.Where(l => l.HasTrace).Select(l => LoadTrace(l.Id)).OfType<LapTrace>().ToList();
+        int? mini = Stats.MiniSectorIdeal(traces);
+        if (mini is int m && (sectorIdeal is not int s || m <= s)) return (m, true);
+        return (sectorIdeal, false);
+    }
 
     public LapTrace? LoadTrace(long lapId)
     {

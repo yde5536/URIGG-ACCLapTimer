@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
     <ProjectReference Include="..\AccLapTimer.Core\AccLapTimer.Core.csproj" />
@@ -12,8 +12,8 @@
     <UseWPF>true</UseWPF>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <AssemblyName>AccLapTimer</AssemblyName>
-    <Product>ACC 랩타임 기록기</Product>
-    <Version>0.5.1</Version>
+    <Product>ACC ?⑺???湲곕줉湲?/Product>
+    <Version>0.6.0</Version>
   </PropertyGroup>
 
   <ItemGroup>

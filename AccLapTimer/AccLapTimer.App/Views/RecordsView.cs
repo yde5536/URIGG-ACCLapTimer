@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using AccLapTimer.App.Controls;
 using AccLapTimer.Core;
@@ -31,7 +31,7 @@ public sealed class RecordsView : UserControl, IView
         (b1, _best) = Tile("최고", "PurpleInk");
         (b2, _mean) = Tile("평균");
         (b3, _sd) = Tile("표준편차");
-        (b4, _ideal) = Tile("이론 최고 (섹터 최고 합)");
+        (b4, _ideal) = Tile("이론 최고 (미니 섹터 최고 합)");
         (b5, _count) = Tile("유효 랩 / 전체");
 
         _combo.SelectionChanged += (_, _) => { if (!_loading) Show(); };
@@ -80,7 +80,7 @@ public sealed class RecordsView : UserControl, IView
         _best.Text = Format.Lap(st.BestMs);
         _mean.Text = Format.Lap(st.MeanMs);
         _sd.Text = st.StdevMs is double sd ? $"±{sd / 1000:0.000}" : "—";
-        _ideal.Text = Format.Lap(st.IdealMs);
+        _ideal.Text = Format.Lap(_svc.Store.Ideal(laps.Where(l => all || l.IsClean).ToList(), st.IdealMs).Ms);
         _count.Text = $"{st.CleanCount} / {st.Count}";
 
         var shown = all ? laps : laps.Where(l => l.IsClean).ToList();

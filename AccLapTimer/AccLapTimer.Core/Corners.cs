@@ -80,6 +80,14 @@ public static class Corners
         return list;
     }
 
+    /// <summary>주행 기록 좌표로 잰 한 바퀴 길이(m). 좌표가 없으면 0.</summary>
+    public static double LengthM(LapTrace t)
+    {
+        double length = 0;
+        for (int i = 1; i < t.Points; i++) length += Math.Sqrt(Sq(t.X[i] - t.X[i - 1]) + Sq(t.Z[i] - t.Z[i - 1]));
+        return length;
+    }
+
     private static double Sq(double v) => v * v;
     private static double Wrap(double a) => Math.IEEERemainder(a, 2 * Math.PI);
 }

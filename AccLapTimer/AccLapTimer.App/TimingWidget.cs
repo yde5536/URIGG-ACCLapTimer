@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -9,7 +9,7 @@ namespace AccLapTimer.App;
 /// <summary>
 /// 타이밍 위젯: 게임 위에 띄워 두는 작은 창. 중계 화면의 퀄리파잉 타이밍 그래픽 배치를 따랐다.
 ///   위: 순위 칸 · 이름 · 타이어(S 드라이 슬릭 / W 웻), 아래 줄에 차 브랜드 색
-///   가운데: 지금 랩 시간(0.1초 단위, 랩을 마치면 1/1000초까지 색으로) · 오른쪽에 목표 기록(세션 최고)
+///   가운데: 지금 랩 시간(0.1초 단위, 랩을 마치면 1/1000초까지 색으로) · 실시간 델타(앞서면 초록, 뒤지면 빨강) · 오른쪽에 목표 기록(세션 최고)
 ///   아래: S1 S2 S3 글자와 막대 색 = 보라(세션 최고) · 초록(직전 랩보다 빠름) · 노랑(느림)
 /// 로고와 전용 글꼴은 쓰지 않는다 (Windows 기본 Bahnschrift).
 /// 게임이 "전체 화면" 모드면 다른 창이 위에 보이지 않으므로 "창 모드(테두리 없음)"에서 써야 한다.
@@ -20,7 +20,9 @@ public sealed class TimingWidget : Window
     private static readonly Brush PurpleB = Hex("#B138DD"), GreenB = Hex("#1ED760"), YellowB = Hex("#FFD12E"),
         OffText = Hex("#8E9097"), OffBar = Hex("#3A3C43"), HeadBg = Hex("#1B1C21"), BodyBg = Hex("#25262C"),
         PosBg = Hex("#3B3D44"), LeaderBg = Hex("#E10600"), White = Hex("#F4F4F6"), Sub = Hex("#D4D5D9"),
-        SoftRed = Hex("#F0A6A6"), SlickRed = Hex("#E8002D"), WetBlue = Hex("#2F7DFF");
+        SoftRed = Hex("#F0A6A6"), SlickRed = Hex("#E8002D"), WetBlue = Hex("#2F7DFF"),
+        AheadBg = Hex("#14A44D"), BehindBg = Hex("#D63A3A");
+    private const double WidgetWidth = 470;
 
     private readonly Border _posBox = new() { Width = 40 };
     private readonly TextBlock _pos = Txt("", 21, FontWeights.Bold, White);
@@ -30,6 +32,8 @@ public sealed class TimingWidget : Window
     private readonly TextBlock _time = Txt("—", 42, FontWeights.Bold, White);
     private readonly TextBlock _target = Txt("", 22, FontWeights.Bold, White);
     private readonly TextBlock _targetLabel = Txt("", 17, FontWeights.SemiBold, Sub);
+    private readonly TextBlock _delta = Txt("", 21, FontWeights.Bold, White);
+    private readonly Border _deltaBox = new() { Padding = new Thickness(8, 1, 8, 2), CornerRadius = new CornerRadius(2), VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock[] _sLabel = new TextBlock[3];
     private readonly Border[] _sBar = new Border[3];
 
@@ -70,6 +74,11 @@ public sealed class TimingWidget : Window
         right.Children.Add(_targetLabel);
         DockPanel.SetDock(right, Dock.Right);
         body.Children.Add(right);
+        // 실시간 델타: 목표 기록보다 앞서면 초록, 뒤지면 빨강
+        _deltaBox.Child = _delta;
+        _deltaBox.Margin = new Thickness(0, 0, 16, 0);
+        DockPanel.SetDock(_deltaBox, Dock.Right);
+        body.Children.Add(_deltaBox);
         _time.VerticalAlignment = VerticalAlignment.Center;
         _time.Margin = new Thickness(28, 0, 8, 0);
         body.Children.Add(_time);
@@ -90,7 +99,7 @@ public sealed class TimingWidget : Window
             sectors.Children.Add(col);
         }
 
-        var stack = new StackPanel { Width = 400 };
+        var stack = new StackPanel { Width = WidgetWidth };
         stack.Children.Add(head);
         stack.Children.Add(_teamLine);
         stack.Children.Add(body);
@@ -102,11 +111,11 @@ public sealed class TimingWidget : Window
         };
 
         // 위치 복원 (화면 밖이면 기본 위치)
-        Left = settings.WidgetLeft ?? SystemParameters.WorkArea.Right - 440;
+        Left = settings.WidgetLeft ?? SystemParameters.WorkArea.Right - WidgetWidth - 40;
         Top = settings.WidgetTop ?? SystemParameters.WorkArea.Top + 80;
         if (Left < SystemParameters.VirtualScreenLeft || Left > SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth - 60 ||
             Top < SystemParameters.VirtualScreenTop || Top > SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight - 60)
-        { Left = SystemParameters.WorkArea.Right - 440; Top = SystemParameters.WorkArea.Top + 80; }
+        { Left = SystemParameters.WorkArea.Right - WidgetWidth - 40; Top = SystemParameters.WorkArea.Top + 80; }
 
         MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
         LocationChanged += (_, _) => { settings.WidgetLeft = Left; settings.WidgetTop = Top; };
@@ -182,6 +191,13 @@ public sealed class TimingWidget : Window
         // 목표 기록
         _target.Text = v.TargetMs is int t ? Format.Lap(t) : "";
         _targetLabel.Text = v.TargetLabel;
+        if (v.Driving && v.DeltaMs is float d)
+        {
+            _delta.Text = Format.Delta(d);
+            _deltaBox.Background = d <= 0 ? AheadBg : BehindBg;
+            _deltaBox.Visibility = Visibility.Visible;
+        }
+        else _deltaBox.Visibility = Visibility.Collapsed;
 
         if (!v.Driving)
         {

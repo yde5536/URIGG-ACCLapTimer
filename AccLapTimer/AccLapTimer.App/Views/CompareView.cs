@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
@@ -22,6 +22,10 @@ public sealed class CompareView : UserControl, IView
     private readonly TextBlock _shareAText = T("", 12, "Muted"), _shareBText = T("", 12, "Muted");
     private readonly Table _sectors = new(new Col("섹터", 0.8), new Col("랩 A", 1, true), new Col("랩 B", 1, true), new Col("차이", 1, true));
     private readonly TrackMap _map = new() { ABrush = Br("Blue"), BBrush = Br("Orange") };
+    private readonly TelemetryChart _chart = new() { ABrush = Br("Blue"), BBrush = Br("Orange") };
+    private readonly Table _corners = new(new Col("코너", 0.7), new Col("최저 속도 A", 1, true), new Col("최저 속도 B", 1, true),
+        new Col("브레이크 시작", 1.3, true), new Col("시간 차이", 1, true));
+    private readonly TextBlock _cornersEmpty = Empty("이 랩은 위치 좌표가 없어 코너를 찾을 수 없습니다.");
     private readonly TextBlock _empty = Empty("주행 기록이 저장된 랩이 두 개 이상 있어야 비교할 수 있습니다. (설정 → 주행 기록 저장)");
     private readonly FrameworkElement _body;
     private bool _loading;
@@ -66,7 +70,18 @@ public sealed class CompareView : UserControl, IView
         mapHead.Children.Add(H2("트랙 도미넌스"));
         var mapPanel = Panel(Stack(mapHead, T("구간마다 더 빨리 지나간 랩의 색으로 칠했습니다. 선 위에 마우스를 올리면 자세히 보입니다.", 12, "Dim").With(M(0, 4, 0, 0)), _map.With(M(0, 12, 0, 0))));
 
-        _body = Stack(pickers.With(M(0, 16, 0, 0)), summary.With(M(0, 16, 0, 0)), mapPanel.With(M(0, 16, 0, 0)));
+        var cornerPanel = Panel(Stack(H2("코너별 비교"),
+            T("코너 앞 제동 구간부터 탈출까지를 한 코너로 쳤습니다. 시간 차이가 −이면 랩 A가 빠릅니다.", 12, "Dim").With(M(0, 4, 0, 0)),
+            _corners.With(M(0, 12, 0, 0)), _cornersEmpty));
+        var chartPanel = Panel(Stack(H2("주행 데이터"),
+            T("속도·누적 시간 차이·스로틀·브레이크를 트랙 거리 순으로 겹쳐 봅니다. 마우스를 올리면 지도에도 같은 지점이 표시됩니다.", 12, "Dim").With(M(0, 4, 0, 0)),
+            _chart.With(M(0, 12, 0, 0))));
+        // 그래프와 지도에서 가리키는 지점을 함께 보여 준다
+        _chart.HoverChanged += i => _map.ShowAt(i);
+        _map.HoverChanged += i => _chart.ShowAt(i);
+
+        _body = Stack(pickers.With(M(0, 16, 0, 0)), summary.With(M(0, 16, 0, 0)), mapPanel.With(M(0, 16, 0, 0)),
+            cornerPanel.With(M(0, 16, 0, 0)), chartPanel.With(M(0, 16, 0, 0)));
         Content = Stack(Stack(Orientation.Horizontal, Label("서킷 · 차량").With(M(0, 9, 12, 0)), _combo), _empty, _body);
     }
 
@@ -170,11 +185,11 @@ public sealed class CompareView : UserControl, IView
         bool ok = _lapA.Items.Cast<LapItem>().Count(i => !i.Auto) >= 2;
         _empty.Visibility = ok ? Visibility.Collapsed : Visibility.Visible;
         _body.Visibility = ok ? Visibility.Visible : Visibility.Collapsed;
-        if (!ok || _lapA.SelectedItem is not LapItem ia || _lapB.SelectedItem is not LapItem ib) { _map.Set(null, null, null, []); return; }
+        if (!ok || _lapA.SelectedItem is not LapItem ia || _lapB.SelectedItem is not LapItem ib) { Clear(); return; }
 
         var ta = _svc.Store.LoadTrace(ia.Lap.Id);
         var tb = _svc.Store.LoadTrace(ib.Lap.Id);
-        if (ta == null || tb == null || ta.Points != tb.Points) { _map.Set(null, null, null, []); return; }
+        if (ta == null || tb == null || ta.Points != tb.Points) { Clear(); return; }
         var dom = Dominance.Compare(ta, tb);
 
         if (ia.Lap.Id == ib.Lap.Id) { _result.Text = "같은 랩입니다"; _result.Foreground = Br("Ink"); }
@@ -203,7 +218,43 @@ public sealed class CompareView : UserControl, IView
                 int i = Array.FindIndex(ta.Time, t => t >= cum);
                 if (i > 0) idx.Add(i);
             }
-        _map.Set(ta, tb, dom, [.. idx], Corners.Detect(ta));
+        var corners = Corners.Detect(ta);
+        _map.Set(ta, tb, dom, [.. idx], corners);
+        _chart.Set(ta, tb, [.. idx], corners);
+        ShowCorners(ta, tb, corners);
+    }
+
+    private void Clear()
+    {
+        _map.Set(null, null, null, []);
+        _chart.Set(null, null, [], []);
+        _corners.Clear();
+    }
+
+    /// <summary>코너마다: 최저 속도(높은 쪽 굵게), 브레이크를 누가 몇 m 늦게 밟았는지, 그 코너에서 걸린 시간 차이.</summary>
+    private void ShowCorners(LapTrace ta, LapTrace tb, IReadOnlyList<Corner> corners)
+    {
+        _corners.Clear();
+        var rows = CornerCompare.Compare(ta, tb, corners);
+        _cornersEmpty.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var r in rows)
+        {
+            string brake = r.BrakeLaterM switch
+            {
+                null => "—",
+                double m when Math.Abs(m) < 3 => "같음",
+                double m => $"{(m > 0 ? "A" : "B")}가 {Math.Abs(m):0}m 늦게",
+            };
+            string brakeInk = r.BrakeLaterM is double bm && Math.Abs(bm) >= 3 ? (bm > 0 ? "Blue" : "Orange") : "Muted";
+            bool same = Math.Abs(r.DeltaMs) < 1;
+            _corners.AddRow([
+                new($"{r.Corner.Number}  ·  {(r.Corner.Left ? "좌" : "우")}", "Muted"),
+                new($"{r.MinSpeedA:0} km/h", "Ink", Mono: true, Bold: r.MinSpeedA > r.MinSpeedB + 0.5f),
+                new($"{r.MinSpeedB:0} km/h", "Ink", Mono: true, Bold: r.MinSpeedB > r.MinSpeedA + 0.5f),
+                new(brake, brakeInk),
+                new(same ? "0.000" : Format.Delta(r.DeltaMs), same ? "Muted" : r.DeltaMs < 0 ? "Blue" : "Orange", Mono: true, Bold: true),
+            ]);
+        }
     }
 
     private void SectorRow(string name, int? a, int? b)

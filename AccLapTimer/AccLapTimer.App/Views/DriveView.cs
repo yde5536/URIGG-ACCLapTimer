@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using AccLapTimer.Core;
@@ -25,6 +25,7 @@ public sealed class DriveView : UserControl, IView
     private readonly SectorBox[] _sectors = [new("S1"), new("S2"), new("S3")];
 
     private readonly TextBlock _sessBest = BigValue("PurpleInk"), _pb = BigValue(), _ideal = BigValue();
+    private readonly TextBlock _idealSub = T("", 12, "Dim");
     private readonly TextBlock _pbSub = T("", 12, "Dim"), _sessBestSub = T("", 12, "Dim");
 
     private readonly Table _laps = new(
@@ -62,7 +63,7 @@ public sealed class DriveView : UserControl, IView
             H2("기록"),
             Label("이번 세션 최고").With(M(0, 16, 0, 0)), _sessBest, _sessBestSub,
             Label("개인 최고").With(M(0, 14, 0, 0)), _pb, _pbSub,
-            Label("이번 세션 이론 최고").With(M(0, 14, 0, 0)), _ideal, T("섹터별 최고의 합", 12, "Dim")));
+            Label("이번 세션 이론 최고").With(M(0, 14, 0, 0)), _ideal, _idealSub));
 
         var mid = new Grid { Margin = M(0, 16, 0, 0) };
         mid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
@@ -179,7 +180,9 @@ public sealed class DriveView : UserControl, IView
         var best = _sessionLaps.Where(l => l.IsClean).MinBy(l => l.LapTimeMs);
         _sessBest.Text = Format.Lap(best?.LapTimeMs);
         _sessBestSub.Text = best == null ? "" : $"랩 {best.LapNumber}";
-        _ideal.Text = Format.Lap(stats.IdealMs);
+        var (ideal, mini) = _svc.Store.Ideal(_sessionLaps.Where(l => l.IsClean).ToList(), stats.IdealMs);
+        _ideal.Text = Format.Lap(ideal);
+        _idealSub.Text = ideal == null ? "" : mini ? $"미니 섹터 {Dominance.DefaultMiniSectors}개 최고의 합" : "섹터별 최고의 합";
 
         _laps.Clear();
         foreach (var l in _sessionLaps)      // 최근 랩이 맨 위

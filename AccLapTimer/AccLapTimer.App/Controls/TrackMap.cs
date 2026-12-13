@@ -26,8 +26,18 @@ public sealed class TrackMap : FrameworkElement
     {
         Height = 480;
         MouseMove += (_, e) => Hover(e.GetPosition(this));
-        MouseLeave += (_, _) => { _hover = -1; InvalidateVisual(); };
+        MouseLeave += (_, _) => { _hover = -1; InvalidateVisual(); HoverChanged?.Invoke(-1); };
         SizeChanged += (_, _) => InvalidateVisual();
+    }
+
+    /// <summary>마우스를 올린 주행 기록 칸이 바뀔 때 (-1 = 벗어남). 그래프와 함께 움직이게 할 때 쓴다.</summary>
+    public event Action<int>? HoverChanged;
+
+    /// <summary>다른 곳(그래프)에서 가리킨 칸을 지도에 표시한다.</summary>
+    public void ShowAt(int idx)
+    {
+        idx = idx < 0 || idx >= _pts.Length ? -1 : idx;
+        if (idx != _hover) { _hover = idx; InvalidateVisual(); }
     }
 
     /// <summary>sectorIdx: 섹터 경계가 있는 주행 기록 칸 번호 (S2·S3 시작점).</summary>
@@ -73,7 +83,7 @@ public sealed class TrackMap : FrameworkElement
             double dx = _pts[i].X - p.X, dy = _pts[i].Y - p.Y, d = dx * dx + dy * dy;
             if (d < bd) { bd = d; best = i; }
         }
-        if (best != _hover) { _hover = best; InvalidateVisual(); }
+        if (best != _hover) { _hover = best; InvalidateVisual(); HoverChanged?.Invoke(best); }
     }
 
     private static FormattedText Text(string s, double size, Brush b, bool mono = false, bool bold = false) =>

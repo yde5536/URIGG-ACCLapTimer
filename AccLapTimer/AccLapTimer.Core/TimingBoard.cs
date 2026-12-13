@@ -1,4 +1,4 @@
-namespace AccLapTimer.Core;
+﻿namespace AccLapTimer.Core;
 
 /// <summary>
 /// 기록 색 (F1 중계 타이밍 화면과 같은 약속):
@@ -31,6 +31,7 @@ public sealed class TimingBoard(LapStore store)
     private int?[] _bestSec = new int?[3], _prevSec = new int?[3];
     private float?[] _bestMini = new float?[Minis], _prevMini = new float?[Minis];
     private int? _bestLap, _prevLap, _pbLap;
+    private LapTrace? _refTrace;                       // 목표 기록 랩의 주행 기록 (실시간 델타용)
     private LiveState? _live;
 
     private int _lap = -1;
@@ -84,7 +85,7 @@ public sealed class TimingBoard(LapStore store)
             pace[i] = s.LapValid ? Judge(sectors[i]!.Value, _bestSec[i], _prevSec[i]) : Pace.None;
         }
         int cur = Math.Min(2, splits.Length);
-        return Decorate(new TimingView(true, s.LapNumber, s.CurrentMs, true, s.LapValid, s.DeltaMs,
+        return Decorate(new TimingView(true, s.LapNumber, s.CurrentMs, true, s.LapValid, LiveDelta(s),
             sectors, pace, cur, MiniPaces(_cross, null, s.LapValid), Pace.None, ""));
     }
 
@@ -106,7 +107,8 @@ public sealed class TimingBoard(LapStore store)
                 pace[i] = clean ? Judge(sm[i], _bestSec[i], _prevSec[i]) : Pace.None;
             }
         var lapPace = clean ? Judge(r.LapTimeMs, _bestLap, _prevLap) : Pace.None;
-        var view = Decorate(new TimingView(true, r.LapNumber, r.LapTimeMs, false, r.IsValid, null, sectors, pace, 3,
+        float? final = Target is int tgt ? r.LapTimeMs - tgt : null;     // 이 랩 전 목표와의 차이
+        var view = Decorate(new TimingView(true, r.LapNumber, r.LapTimeMs, false, r.IsValid, final, sectors, pace, 3,
             MiniPaces(cross, r.LapTimeMs, clean), lapPace, r.IsValid ? (r.IsPitLap ? "피트 랩" : "") : "무효 랩"));
         _finished = null;
         _sessionId = e.SessionId;
@@ -115,6 +117,16 @@ public sealed class TimingBoard(LapStore store)
         var after = Decorate(view);
         _hold = (now + Hold, view with { TargetMs = after.TargetMs, TargetLabel = after.TargetLabel });
     }
+
+    private int? Target => _bestLap ?? _pbLap;
+
+    /// <summary>
+    /// 실시간 델타: 지금 위치를 목표 기록 랩은 몇 ms에 지나갔는지와 비교 (음수 = 앞서는 중).
+    /// 목표 기록 랩의 주행 기록이 있을 때만. 결승선 근처는 진행률 값이 튀어서 뺀다.
+    /// </summary>
+    private float? LiveDelta(LiveState s) =>
+        _refTrace is LapTrace rt && rt.LapTimeMs == Target && s.Position is > 0.02f and < 0.98f && s.CurrentMs > 0
+            ? s.CurrentMs - rt.TimeAt(s.Position) : null;
 
     /// <summary>순위·이름·타이어와 목표 기록(세션 최고, 없으면 개인 최고)을 붙인다.</summary>
     private TimingView Decorate(TimingView v)
@@ -166,6 +178,7 @@ public sealed class TimingBoard(LapStore store)
     {
         _bestSec = new int?[3]; _prevSec = new int?[3]; _bestMini = new float?[Minis]; _prevMini = new float?[Minis];
         _bestLap = _prevLap = _pbLap = null;
+        _refTrace = null;
         if (_combo is not var (track, car)) return;
         _pbLap = store.BestLap(track, car)?.LapTimeMs;
 
@@ -183,6 +196,7 @@ public sealed class TimingBoard(LapStore store)
         var refRow = laps.Where(l => l.HasTrace && l.S1 != null && l.S2 != null).MinBy(l => l.LapTimeMs)
                      ?? store.BestLapWithTrace(track, car);
         var refTrace = refRow != null ? store.LoadTrace(refRow.Id) : null;
+        _refTrace = refTrace;
         _bounds = refTrace != null && refRow!.S1 is int s1 && refRow.S2 is int s2 ? Bounds(refTrace, s1, s1 + s2) : Even();
 
         LapRow? lastWithTrace = null;
