@@ -82,7 +82,7 @@ public sealed class SessionsView : UserControl, IView
         var list = _svc.Store.Sessions((_trackFilter.SelectedItem as Opt)?.Value, (_carFilter.SelectedItem as Opt)?.Value);
         var keep = list.FirstOrDefault(s => s.Id == _selected?.Id) ?? list.FirstOrDefault();
         _sessions.Clear();
-        foreach (var s in Enumerable.Reverse(list))      // 오래된 세션이 위, 새 세션이 아래
+        foreach (var s in list)      // 최근 세션이 맨 위
             _sessions.AddRow(
             [
                 new(s.StartedAt.ToString("yyyy-MM-dd HH:mm")), new(Format.Session(s.SessionType), "Muted"),
