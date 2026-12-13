@@ -1,0 +1,130 @@
+using System.Buffers.Binary;
+
+namespace AccLapTimer.Core;
+
+/// <summary>주행 중 한 번 읽은 위치·속도 (원본 샘플).</summary>
+public readonly record struct TraceSample(float Position, int TimeMs, float X, float Z, float Speed, float Gas, float Brake);
+
+/// <summary>
+/// 한 랩의 주행 기록을 "트랙 위치 기준 같은 간격의 점"으로 다시 맞춘 것.
+///
+/// 원본 샘플은 시간 간격(폴링 주기)으로 찍혀 랩마다 점의 위치가 다르다. 두 랩을 비교하려면
+/// 같은 지점끼리 맞대야 하므로, 진행률(normalizedCarPosition) 0~1을 Points개로 나눈 지점마다
+/// 그 지점을 지난 시각·좌표·속도를 보간해서 저장한다. 랩마다 크기가 같아(약 24KB) 저장도 단순하다.
+/// </summary>
+public sealed class LapTrace
+{
+    public const int DefaultPoints = 1000;
+    private const int Fields = 6; // 시간, x, z, 속도, 스로틀, 브레이크
+
+    public int Points { get; }
+    public float[] Time { get; }   // 그 지점을 지난 시각(ms, 랩 시작 기준)
+    public float[] X { get; }
+    public float[] Z { get; }
+    public float[] Speed { get; }
+    public float[] Gas { get; }
+    public float[] Brake { get; }
+    public int LapTimeMs { get; }
+
+    private LapTrace(int points, int lapTimeMs)
+    {
+        Points = points; LapTimeMs = lapTimeMs;
+        Time = new float[points]; X = new float[points]; Z = new float[points];
+        Speed = new float[points]; Gas = new float[points]; Brake = new float[points];
+    }
+
+    /// <summary>위치 p(0~1)를 지난 시각(ms). 실시간 델타(개인 최고 대비) 계산에 쓴다.</summary>
+    public float TimeAt(float p)
+    {
+        if (p <= 0) return 0;
+        if (p >= 1) return LapTimeMs;
+        float f = p * Points;
+        int i = (int)f;
+        float next = i + 1 < Points ? Time[i + 1] : LapTimeMs;
+        return Time[i] + (next - Time[i]) * (f - i);
+    }
+
+    /// <summary>
+    /// 원본 샘플로 LapTrace를 만든다. 샘플이 너무 적거나 이상하면 null (그 랩은 비교에서 빠진다).
+    /// </summary>
+    public static LapTrace? Build(IReadOnlyList<TraceSample> raw, int lapTimeMs, int points = DefaultPoints)
+    {
+        if (raw.Count < 50 || lapTimeMs <= 0) return null;
+
+        // 결승선 근처에서는 진행률이 0.99 → 0.0으로 넘어가는데, 게임 값이 한두 프레임 늦게 바뀔 수 있다.
+        // 랩 앞부분에 남은 0.9대 값과, 랩 끝에 먼저 0으로 넘어간 값을 버린다.
+        var list = raw
+            .Where(s => !(s.Position > 0.5f && s.TimeMs < lapTimeMs * 0.25))
+            .Where(s => !(s.Position < 0.5f && s.TimeMs > lapTimeMs * 0.75))
+            .Where(s => s.Position is >= 0 and <= 1 && s.TimeMs >= 0 && s.TimeMs <= lapTimeMs)
+            .OrderBy(s => s.TimeMs)
+            .ToList();
+
+        // 위치와 시간이 함께 늘어나는 점만 남긴다 (되감기·튐 제거)
+        var clean = new List<TraceSample>(list.Count);
+        foreach (var s in list)
+            if (clean.Count == 0 || (s.Position > clean[^1].Position && s.TimeMs > clean[^1].TimeMs))
+                clean.Add(s);
+        if (clean.Count < 50) return null;
+        // 트랙의 대부분을 덮어야 비교할 의미가 있다
+        if (clean[0].Position > 0.05f || clean[^1].Position < 0.95f) return null;
+
+        var t = new LapTrace(points, lapTimeMs);
+        int j = 0;
+        for (int i = 0; i < points; i++)
+        {
+            float p = (float)i / points;
+            while (j < clean.Count - 2 && clean[j + 1].Position < p) j++;
+            var a = clean[j];
+            var b = clean[Math.Min(j + 1, clean.Count - 1)];
+            float span = b.Position - a.Position;
+            float k = span > 0 ? Math.Clamp((p - a.Position) / span, 0, 1) : 0;
+            // 첫 점 앞(위치 0 ~ 첫 샘플)은 시간 0에서 첫 샘플까지 선형으로 잇는다
+            if (p < clean[0].Position)
+            {
+                float k0 = clean[0].Position > 0 ? p / clean[0].Position : 0;
+                t.Time[i] = clean[0].TimeMs * k0;
+                (t.X[i], t.Z[i], t.Speed[i], t.Gas[i], t.Brake[i]) = (clean[0].X, clean[0].Z, clean[0].Speed, clean[0].Gas, clean[0].Brake);
+                continue;
+            }
+            // 마지막 샘플 뒤(~ 결승선)는 마지막 샘플에서 (위치 1, 랩타임)까지 선형으로 잇는다
+            var last = clean[^1];
+            if (p > last.Position)
+            {
+                float k1 = last.Position < 1 ? (p - last.Position) / (1 - last.Position) : 0;
+                t.Time[i] = last.TimeMs + (lapTimeMs - last.TimeMs) * k1;
+                (t.X[i], t.Z[i], t.Speed[i], t.Gas[i], t.Brake[i]) = (last.X, last.Z, last.Speed, last.Gas, last.Brake);
+                continue;
+            }
+            t.Time[i] = a.TimeMs + (b.TimeMs - a.TimeMs) * k;
+            t.X[i] = a.X + (b.X - a.X) * k;
+            t.Z[i] = a.Z + (b.Z - a.Z) * k;
+            t.Speed[i] = a.Speed + (b.Speed - a.Speed) * k;
+            t.Gas[i] = a.Gas + (b.Gas - a.Gas) * k;
+            t.Brake[i] = a.Brake + (b.Brake - a.Brake) * k;
+        }
+        return t;
+    }
+
+    /// <summary>DB 저장용 바이트 (float 6개 × 점 수, 리틀 엔디언).</summary>
+    public byte[] Serialize()
+    {
+        var bytes = new byte[Points * Fields * 4 + 4];
+        BinaryPrimitives.WriteInt32LittleEndian(bytes, LapTimeMs);
+        var arrays = new[] { Time, X, Z, Speed, Gas, Brake };
+        int off = 4;
+        foreach (var arr in arrays)
+            foreach (var v in arr) { BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(off), v); off += 4; }
+        return bytes;
+    }
+
+    public static LapTrace Deserialize(byte[] bytes, int points)
+    {
+        var t = new LapTrace(points, BinaryPrimitives.ReadInt32LittleEndian(bytes));
+        var arrays = new[] { t.Time, t.X, t.Z, t.Speed, t.Gas, t.Brake };
+        int off = 4;
+        foreach (var arr in arrays)
+            for (int i = 0; i < points; i++) { arr[i] = BinaryPrimitives.ReadSingleLittleEndian(bytes.AsSpan(off)); off += 4; }
+        return t;
+    }
+}

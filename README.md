@@ -1,0 +1,63 @@
+# URIGG-ACCLapTimer
+
+Assetto Corsa Competizione(ACC)를 달리면 랩타임을 자동으로 기록하고, 기록을 정리·비교해 주는 Windows 프로그램.
+
+```
+[ACC 게임] ──공유 메모리(읽기 전용)──▶ [기록 스레드 50Hz] ──▶ [SQLite laps.db]
+                                            │                      │
+                                            ▼                      ▼
+                                     [주행 탭: 실시간]   [기록 · 세션 · 비교 탭]
+```
+
+## 설치
+
+[최신 설치 파일 내려받기](https://github.com/yde5536/URIGG-ACCLapTimer/releases/latest/download/AccLapTimer-setup.exe)
+
+- 관리자 권한 없이 현재 사용자에게 설치됩니다. .NET이 따로 필요 없습니다.
+- 프로그램을 켜 두고 ACC에서 주행을 시작하면 자동으로 기록합니다. 게임이 꺼져 있거나 메뉴에 있으면 기다립니다.
+- 기록은 `문서\ACC 랩타임 기록기\laps.db`에 저장되며, 프로그램을 제거해도 남습니다.
+
+## 구성
+
+| 폴더 | 내용 |
+|---|---|
+| `AccLapTimer/AccLapTimer.Core` | 공유 메모리 읽기, 랩 판정, SQLite 저장, 통계·트랙 도미넌스 계산 |
+| `AccLapTimer/AccLapTimer.App` | WPF 화면 (.NET 10) |
+| `AccLapTimer/AccLapTimer.Tests` | xUnit 테스트 |
+| `AccLapTimer/FakeAcc` | 게임 없이 시험하는 가짜 ACC |
+| `installer/` | Inno Setup 설치 파일 스크립트 |
+| `scripts/` | 설치 파일 빌드, GitHub 릴리스 |
+| `PLAN.md` | 개발 계획과 진행 상황 |
+
+## 기능
+
+- **주행:** 현재 랩 시간, 개인 최고 대비 예상 델타, 섹터별 시간(개인 최고 대비), 이번 세션 랩 목록
+- **기록:** 서킷·차량별 최고 / 평균 / 표준편차 / 이론 최고(섹터 최고 합), 랩타임 추이 그래프, 전체 랩
+- **세션:** 세션 목록과 세션별 랩, 비교로 보내기, 세션 삭제
+- **비교:** 두 랩의 섹터 비교와 트랙 도미넌스 지도 (150개 구간마다 더 빠른 랩의 색으로 칠함)
+- **설정:** 기록 파일 위치 변경, 주행 기록 저장, 항상 위, Windows 시작 시 자동 실행, 개인 최고 알림음
+- 무효 랩(트랙 이탈)과 피트 랩을 구분해 통계에서 뺍니다
+
+## 개발
+
+```powershell
+dotnet build AccLapTimer\AccLapTimer.sln
+dotnet test AccLapTimer\AccLapTimer.sln
+
+# 설치 파일 (Inno Setup 6 필요: winget install JRSoftware.InnoSetup)
+powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1
+
+# 릴리스 (csproj의 <Version>을 올린 뒤)
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1 "바뀐 점"
+```
+
+### 게임 없이 시험하기
+
+ACC가 켜져 있을 수 있으면 **반드시 `ACC_SHM_SUFFIX`를 설정**하세요. 설정하지 않으면 가짜 ACC가 실제 게임과 같은 공유 메모리 이름을 씁니다. 같은 이름이 이미 있으면 가짜 ACC는 실행을 거부합니다.
+
+```powershell
+$env:ACC_SHM_SUFFIX = "_test"           # 실제 게임과 겹치지 않는 공유 메모리 이름
+$env:ACC_LAPTIMER_DATA = "C:\temp\acc"  # 설정·DB를 이 폴더에 (실제 기록을 건드리지 않음)
+dotnet run --project AccLapTimer\AccLapTimer.App
+dotnet run --project AccLapTimer\FakeAcc -- --laps 4 --speed 25
+```

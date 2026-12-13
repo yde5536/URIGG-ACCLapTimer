@@ -1,0 +1,143 @@
+using System.Buffers.Binary;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace AccLapTimer.Core.Shm;
+
+/// <summary>한 번 읽은 공유 메모리 값 (필요한 것만).</summary>
+public sealed record AccSnapshot(
+    int PhysicsPacket, int GraphicsPacket, int Status, int Session,
+    int CompletedLaps, int CurrentTimeMs, int LastTimeMs, int BestTimeMs,
+    int SectorIndex, int LastSectorMs, bool InPit, bool InPitLane, bool IsValidLap,
+    float Position, float X, float Z, float SpeedKmh, float Gas, float Brake,
+    string Tyre, string Track, string Car, string Player, int SectorCount);
+
+/// <summary>
+/// ACC 공유 메모리를 읽기 전용으로 연다.
+/// OpenFileMappingW는 매핑이 "이미 있을 때만" 성공하므로, 실패하면 게임이 꺼져 있다는 뜻이다.
+/// (CreateFileMapping 계열로 열면 게임이 꺼져 있어도 빈 매핑을 새로 만들어 버려서 구분이 안 된다.)
+/// </summary>
+public sealed class AccSharedMemory : IDisposable
+{
+    private const uint FileMapRead = 0x0004;
+
+    [DllImport("kernel32", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern IntPtr OpenFileMappingW(uint access, bool inherit, string name);
+
+    [DllImport("kernel32", SetLastError = true)]
+    private static extern IntPtr MapViewOfFile(IntPtr handle, uint access, uint offHigh, uint offLow, UIntPtr bytes);
+
+    [DllImport("kernel32", SetLastError = true)]
+    private static extern bool UnmapViewOfFile(IntPtr view);
+
+    [DllImport("kernel32", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    private sealed class Page(IntPtr handle, IntPtr view, int size)
+    {
+        public readonly byte[] Buffer = new byte[size];
+
+        // 게임이 계속 쓰는 메모리를 직접 보면 읽는 도중 값이 바뀔 수 있어, 한 번에 복사해서 쓴다.
+        public byte[] Read() { Marshal.Copy(view, Buffer, 0, Buffer.Length); return Buffer; }
+
+        public void Close() { UnmapViewOfFile(view); CloseHandle(handle); }
+    }
+
+    private Page? _physics, _graphics, _static;
+
+    public bool IsOpen => _physics != null;
+
+    public bool TryOpen()
+    {
+        if (IsOpen) return true;
+        var p = OpenPage(AccLayout.PhysicsName, AccLayout.PhysicsSize);
+        var g = p == null ? null : OpenPage(AccLayout.GraphicsName, AccLayout.GraphicsSize);
+        var s = g == null ? null : OpenPage(AccLayout.StaticName, AccLayout.StaticSize);
+        if (p == null || g == null || s == null)
+        {
+            // 일부만 열렸다면 모두 닫는다. 반쯤 열린 채로 두면 핸들이 샌다.
+            p?.Close(); g?.Close(); s?.Close();
+            return false;
+        }
+        (_physics, _graphics, _static) = (p, g, s);
+        return true;
+    }
+
+    private static Page? OpenPage(string name, int size)
+    {
+        var handle = OpenFileMappingW(FileMapRead, false, name);
+        if (handle == IntPtr.Zero) return null;
+        // 길이 0 = 매핑 전체. 실제 ACC 매핑은 우리가 읽는 범위보다 크다.
+        var view = MapViewOfFile(handle, FileMapRead, 0, 0, UIntPtr.Zero);
+        if (view == IntPtr.Zero) { CloseHandle(handle); return null; }
+        return new Page(handle, view, size);
+    }
+
+    /// <summary>
+    /// 게임이 꺼져도 우리가 핸들을 쥐고 있으면 매핑이 남아 옛 값이 계속 보인다.
+    /// 게임 종료를 감지했을 때 닫아 줘야 다음 TryOpen()으로 다시 켜졌는지 알 수 있다.
+    /// </summary>
+    public void Close()
+    {
+        _physics?.Close(); _graphics?.Close(); _static?.Close();
+        _physics = _graphics = _static = null;
+    }
+
+    public void Dispose() => Close();
+
+    public AccSnapshot Read()
+    {
+        if (!IsOpen) throw new InvalidOperationException("공유 메모리가 열려 있지 않습니다.");
+        return Parse(_physics!.Read(), _graphics!.Read(), _static!.Read());
+    }
+
+    /// <summary>바이트 배열에서 스냅샷을 만든다. 테스트에서도 같은 함수를 쓴다.</summary>
+    public static AccSnapshot Parse(byte[] phy, byte[] gfx, byte[] st)
+    {
+        int I(byte[] b, int off) => BinaryPrimitives.ReadInt32LittleEndian(b.AsSpan(off));
+        float F(byte[] b, int off) => BinaryPrimitives.ReadSingleLittleEndian(b.AsSpan(off));
+
+        // 플레이어 차의 좌표: carID 목록에서 playerCarID와 같은 칸을 찾는다. 없으면 0번(혼자 달릴 때).
+        int player = I(gfx, AccLayout.Graphics.PlayerCarId);
+        int active = Math.Clamp(I(gfx, AccLayout.Graphics.ActiveCars), 0, AccLayout.Graphics.MaxCars);
+        int idx = 0;
+        for (int i = 0; i < active; i++)
+            if (I(gfx, AccLayout.Graphics.CarId + i * 4) == player) { idx = i; break; }
+        int coord = AccLayout.Graphics.CarCoordinates + idx * 12;
+
+        int sectors = I(st, AccLayout.Static.SectorCount);
+        return new AccSnapshot(
+            PhysicsPacket: I(phy, AccLayout.Physics.PacketId),
+            GraphicsPacket: I(gfx, AccLayout.Graphics.PacketId),
+            Status: I(gfx, AccLayout.Graphics.Status),
+            Session: I(gfx, AccLayout.Graphics.Session),
+            CompletedLaps: I(gfx, AccLayout.Graphics.CompletedLaps),
+            CurrentTimeMs: I(gfx, AccLayout.Graphics.ICurrentTime),
+            LastTimeMs: I(gfx, AccLayout.Graphics.ILastTime),
+            BestTimeMs: I(gfx, AccLayout.Graphics.IBestTime),
+            SectorIndex: I(gfx, AccLayout.Graphics.CurrentSectorIndex),
+            LastSectorMs: I(gfx, AccLayout.Graphics.LastSectorTime),
+            InPit: I(gfx, AccLayout.Graphics.IsInPit) != 0,
+            InPitLane: I(gfx, AccLayout.Graphics.IsInPitLane) != 0,
+            IsValidLap: I(gfx, AccLayout.Graphics.IsValidLap) != 0,
+            Position: F(gfx, AccLayout.Graphics.NormalizedCarPosition),
+            X: F(gfx, coord), Z: F(gfx, coord + 8),
+            SpeedKmh: F(phy, AccLayout.Physics.SpeedKmh),
+            Gas: F(phy, AccLayout.Physics.Gas), Brake: F(phy, AccLayout.Physics.Brake),
+            Tyre: WStr(gfx, AccLayout.Graphics.TyreCompound),
+            Track: WStr(st, AccLayout.Static.Track),
+            Car: WStr(st, AccLayout.Static.CarModel),
+            Player: string.Join(" ", new[] { WStr(st, AccLayout.Static.PlayerName), WStr(st, AccLayout.Static.PlayerSurname) }
+                .Where(x => x.Length > 0)),
+            // 가끔 0이 들어올 수 있어, 그때는 ACC 기본값 3을 쓴다.
+            SectorCount: sectors is >= 1 and <= 10 ? sectors : 3);
+    }
+
+    /// <summary>wchar_t[33] 문자열 읽기 (UTF-16, NUL에서 끊는다).</summary>
+    public static string WStr(byte[] b, int off)
+    {
+        var s = Encoding.Unicode.GetString(b, off, AccLayout.Static.StringChars * 2);
+        int nul = s.IndexOf('\0');
+        return (nul >= 0 ? s[..nul] : s).Trim();
+    }
+}

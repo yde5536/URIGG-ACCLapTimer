@@ -1,0 +1,162 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Media;
+using AccLapTimer.Core;
+
+namespace AccLapTimer.App.Controls;
+
+/// <summary>
+/// 트랙 도미넌스 지도. 랩 A가 달린 길을 미니 섹터로 나눠, 그 구간에서 더 빨랐던 랩의 색으로 칠한다.
+/// 마우스를 올리면 그 구간의 두 랩 속도와 시간 차이를 보여 준다.
+/// </summary>
+public sealed class TrackMap : FrameworkElement
+{
+    private LapTrace? _a, _b;
+    private DominanceResult? _dom;
+    private int[] _sectorIdx = [];
+    private int _hover = -1;
+    private double _scale, _ox, _oy;
+    private Point[] _pts = [];
+
+    public Brush ABrush { get; set; } = Brushes.DodgerBlue;
+    public Brush BBrush { get; set; } = Brushes.Orange;
+
+    public TrackMap()
+    {
+        Height = 480;
+        MouseMove += (_, e) => Hover(e.GetPosition(this));
+        MouseLeave += (_, _) => { _hover = -1; InvalidateVisual(); };
+        SizeChanged += (_, _) => InvalidateVisual();
+    }
+
+    /// <summary>sectorIdx: 섹터 경계가 있는 주행 기록 칸 번호 (S2·S3 시작점).</summary>
+    public void Set(LapTrace? a, LapTrace? b, DominanceResult? dom, int[] sectorIdx)
+    {
+        _a = a; _b = b; _dom = dom; _sectorIdx = sectorIdx; _hover = -1;
+        InvalidateVisual();
+    }
+
+    private bool HasShape => _a != null && _a.X.Max() - _a.X.Min() + (_a.Z.Max() - _a.Z.Min()) > 1;
+
+    private void Layout()
+    {
+        var a = _a!;
+        float minX = a.X.Min(), maxX = a.X.Max(), minZ = a.Z.Min(), maxZ = a.Z.Max();
+        const double pad = 28;
+        double w = Math.Max(10, ActualWidth - pad * 2), h = Math.Max(10, ActualHeight - pad * 2);
+        _scale = Math.Min(w / Math.Max(1, maxX - minX), h / Math.Max(1, maxZ - minZ));
+        // 가운데 정렬. 게임 좌표의 z는 화면 아래쪽이 +가 되도록 뒤집어 위에서 내려다본 모양으로.
+        _ox = pad + (w - (maxX - minX) * _scale) / 2 - minX * _scale;
+        _oy = pad + (h - (maxZ - minZ) * _scale) / 2 + maxZ * _scale;
+        _pts = new Point[a.Points];
+        for (int i = 0; i < a.Points; i++) _pts[i] = new Point(_ox + a.X[i] * _scale, _oy - a.Z[i] * _scale);
+    }
+
+    private int MiniAt(int idx)
+    {
+        if (_dom == null) return -1;
+        for (int k = 0; k < _dom.MiniSectors; k++)
+            if (idx < _dom.Boundaries[k + 1]) return k;
+        return _dom.MiniSectors - 1;
+    }
+
+    private void Hover(Point p)
+    {
+        if (_pts.Length == 0) return;
+        int best = -1; double bd = 20 * 20;
+        for (int i = 0; i < _pts.Length; i++)
+        {
+            double dx = _pts[i].X - p.X, dy = _pts[i].Y - p.Y, d = dx * dx + dy * dy;
+            if (d < bd) { bd = d; best = i; }
+        }
+        if (best != _hover) { _hover = best; InvalidateVisual(); }
+    }
+
+    private static FormattedText Text(string s, double size, Brush b, bool mono = false) =>
+        new(s, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+            new Typeface(mono ? Ui.Mono : new FontFamily("Segoe UI, Malgun Gothic"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal),
+            size, b, 1.0);
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, ActualWidth, ActualHeight));
+        if (_a == null || _dom == null || !HasShape)
+        {
+            var t = Text(_a == null ? "주행 기록이 있는 랩 두 개를 고르세요." : "이 랩에는 위치 좌표가 없어 지도를 그릴 수 없습니다.", 13, Ui.Br("Dim"));
+            dc.DrawText(t, new Point((ActualWidth - t.Width) / 2, (ActualHeight - t.Height) / 2));
+            _pts = [];
+            return;
+        }
+        Layout();
+
+        // 바탕 길 (조금 두껍게) 위에 구간별 색
+        dc.DrawGeometry(null, new Pen(Ui.Br("Line"), 12) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, Poly(0, _pts.Length - 1));
+        var penA = new Pen(ABrush, 6) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Flat, EndLineCap = PenLineCap.Flat };
+        var penB = new Pen(BBrush, 6) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Flat, EndLineCap = PenLineCap.Flat };
+        penA.Freeze(); penB.Freeze();
+        for (int k = 0; k < _dom.MiniSectors; k++)
+        {
+            int s = _dom.Boundaries[k], e = Math.Min(_pts.Length - 1, _dom.Boundaries[k + 1]);
+            if (e <= s) continue;
+            dc.DrawGeometry(null, _dom.AFaster[k] ? penA : penB, Poly(s, e));
+        }
+
+        // 섹터 경계 표시
+        var ink = Ui.Br("Ink");
+        for (int i = 0; i < _sectorIdx.Length; i++)
+        {
+            var p = _pts[Math.Clamp(_sectorIdx[i], 0, _pts.Length - 1)];
+            dc.DrawEllipse(Ui.Br("PanelBg"), new Pen(ink, 2), p, 6, 6);
+            var t = Text($"S{i + 2}", 12, Ui.Br("Muted"));
+            dc.DrawText(t, new Point(p.X + 9, p.Y - t.Height - 2));
+        }
+
+        // 출발·결승선: 진행 방향에 수직인 흰 막대
+        var p0 = _pts[0]; var p1 = _pts[Math.Min(5, _pts.Length - 1)];
+        var dir = p1 - p0;
+        if (dir.Length > 0)
+        {
+            dir.Normalize();
+            var n = new Vector(-dir.Y, dir.X) * 11;
+            dc.DrawLine(new Pen(ink, 4), p0 - n, p0 + n);
+            var t = Text("출발 / 결승", 12, ink);
+            dc.DrawText(t, p0 + n * 1.3 + new Vector(4, -t.Height / 2));
+        }
+
+        if (_hover >= 0) DrawTip(dc, _hover);
+    }
+
+    private StreamGeometry Poly(int from, int to)
+    {
+        var g = new StreamGeometry();
+        using (var c = g.Open())
+        {
+            c.BeginFigure(_pts[from], false, false);
+            for (int i = from + 1; i <= to; i++) c.LineTo(_pts[i], true, true);
+        }
+        g.Freeze();
+        return g;
+    }
+
+    private void DrawTip(DrawingContext dc, int idx)
+    {
+        var p = _pts[idx];
+        int k = MiniAt(idx);
+        dc.DrawEllipse(Ui.Br("Ink"), new Pen(Ui.Br("PanelBg"), 2), p, 5, 5);
+        float d = _dom!.DeltaMs[k];
+        var muted = Ui.Br("Muted");
+        var lines = new[]
+        {
+            Text($"구간 {k + 1} / {_dom.MiniSectors} · 진행 {idx * 100.0 / _pts.Length:0}%", 12, muted),
+            Text($"랩 A  {_a!.Speed[idx],5:0} km/h", 13, ABrush, mono: true),
+            Text($"랩 B  {_b!.Speed[idx],5:0} km/h", 13, BBrush, mono: true),
+            Text(Math.Abs(d) < 0.5 ? "이 구간 차이 없음" : $"이 구간 {(d < 0 ? "랩 A" : "랩 B")}가 {Math.Abs(d) / 1000:0.000}초 빠름", 12, Ui.Br("Ink")),
+        };
+        double tw = lines.Max(t => t.Width) + 20, th = lines.Sum(t => t.Height) + 16 + 6;
+        double x = p.X + 14 + tw > ActualWidth ? p.X - 14 - tw : p.X + 14;
+        double y = Math.Clamp(p.Y - th / 2, 0, Math.Max(0, ActualHeight - th));
+        dc.DrawRoundedRectangle(Ui.Br("InnerBg"), new Pen(Ui.Br("InputLine"), 1), new Rect(x, y, tw, th), 6, 6);
+        double cy = y + 8;
+        foreach (var t in lines) { dc.DrawText(t, new Point(x + 10, cy)); cy += t.Height + 2; }
+    }
+}

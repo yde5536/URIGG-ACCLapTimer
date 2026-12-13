@@ -1,0 +1,150 @@
+using System.Buffers.Binary;
+using System.Text;
+using AccLapTimer.Core;
+using AccLapTimer.Core.Shm;
+using Microsoft.Data.Sqlite;
+
+namespace AccLapTimer.Tests;
+
+public class StoreAndAnalysisTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "acc-laptimer-tests-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        LapStore.ReleaseFiles();
+        try { Directory.Delete(_dir, true); } catch (IOException) { }
+    }
+
+    private static LapTrace MakeTrace(int lapMs, Func<float, float>? speedAt = null)
+    {
+        // 위치 p에서의 시간을 직접 정해 원본 샘플을 만든다 (speedAt이 크면 그 구간을 빨리 지난다)
+        var raw = new List<TraceSample>();
+        double t = 0;
+        int steps = 2000;
+        var dt = new double[steps];
+        for (int i = 0; i < steps; i++) dt[i] = 1.0 / (speedAt?.Invoke((float)i / steps) ?? 1f);
+        double scale = lapMs / dt.Sum();
+        for (int i = 0; i < steps; i++)
+        {
+            float p = (float)i / steps;
+            raw.Add(new TraceSample(p, (int)Math.Round(t), MathF.Cos(p * 6.283f) * 100, MathF.Sin(p * 6.283f) * 100, 200, 1, 0));
+            t += dt[i] * scale;
+        }
+        return LapTrace.Build(raw, lapMs)!;
+    }
+
+    private static LapRecord Lap(int n, int ms, bool valid = true, bool pit = false, int[]? sectors = null, LapTrace? trace = null,
+        string track = "monza", DateTime? at = null) =>
+        new(at ?? DateTime.Now, track, "ferrari_296_gt3", "PRACTICE", "p", n, ms, sectors, valid, pit, trace, 1);
+
+    [Fact]
+    public void Store_SavesLapsSessionsAndTraces()
+    {
+        var store = new LapStore(Path.Combine(_dir, "sub", "laps.db"));   // 없는 폴더도 만든다
+        long sid = store.CreateSession(DateTime.Now, "monza", "ferrari_296_gt3", "PRACTICE");
+        var trace = MakeTrace(108000);
+        long id1 = store.InsertLap(Lap(1, 108000, sectors: [35000, 40000, 33000], trace: trace), sid, saveTrace: true);
+        store.InsertLap(Lap(2, 107500, valid: false), sid, true);
+        store.InsertLap(Lap(3, 109000, pit: true), sid, true);
+
+        Assert.Equal(108000, store.BestLap("monza", "ferrari_296_gt3")!.LapTimeMs);   // 무효·피트 랩은 제외
+        Assert.Equal(id1, store.BestLapWithTrace("monza", "ferrari_296_gt3")!.Id);
+        var loaded = store.LoadTrace(id1)!;
+        Assert.Equal(trace.Time, loaded.Time);
+        Assert.Equal(108000, loaded.LapTimeMs);
+
+        var s = Assert.Single(store.Sessions(null, null));
+        Assert.Equal((3, 1, 108000), (s.Laps, s.ValidLaps, s.BestMs!.Value));
+        Assert.Equal(3, store.SessionLaps(sid).Count);
+        Assert.Single(store.LapsWithTrace("monza", "ferrari_296_gt3"));
+
+        store.DeleteSession(sid);
+        Assert.Empty(store.Sessions(null, null));
+        Assert.Null(store.LoadTrace(id1));
+    }
+
+    [Fact]
+    public void Store_MigratesPythonDatabase()
+    {
+        // 파이썬 버전이 만든 DB (session_id 없음)
+        string path = Path.Combine(_dir, "py.db");
+        Directory.CreateDirectory(_dir);
+        using (var c = new SqliteConnection($"Data Source={path}"))
+        {
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = """
+                CREATE TABLE laps (id INTEGER PRIMARY KEY AUTOINCREMENT, recorded_at TEXT NOT NULL, track TEXT NOT NULL,
+                  car_model TEXT NOT NULL, session_type TEXT, player TEXT, lap_number INTEGER, lap_time_ms INTEGER NOT NULL,
+                  sector1_ms INTEGER, sector2_ms INTEGER, sector3_ms INTEGER, is_valid INTEGER NOT NULL, is_pit_lap INTEGER NOT NULL);
+                INSERT INTO laps VALUES (1,'2026-12-13T22:45:59','monza','ferrari_296_gt3','PRACTICE','Test',1,124236,NULL,NULL,NULL,1,1);
+                INSERT INTO laps VALUES (2,'2026-12-13T22:46:03','monza','ferrari_296_gt3','PRACTICE','Test',2,107915,35468,40258,32189,1,0);
+                INSERT INTO laps VALUES (3,'2026-12-14T09:00:00','monza','ferrari_296_gt3','PRACTICE','Test',1,108100,NULL,NULL,NULL,1,0);
+                """;
+            cmd.ExecuteNonQuery();
+        }
+        LapStore.ReleaseFiles();
+        var store = new LapStore(path);
+        var sessions = store.Sessions(null, null);
+        Assert.Equal(2, sessions.Count);                       // 30분 넘게 떨어진 랩은 다른 세션
+        Assert.Equal([1, 2], sessions.Select(s => s.Laps).OrderBy(x => x));
+        Assert.Equal(107915, store.BestLap("monza", "ferrari_296_gt3")!.LapTimeMs);
+    }
+
+    [Fact]
+    public void Stats_MatchHandCalculation()
+    {
+        // 파이썬 버전 가짜 ACC 테스트 때 검산한 값과 같은 데이터
+        var laps = new[] { 107915, 107880, 107822 }.Select((t, i) => new LapRow(i, 1, DateTime.Now, "monza", "c", "P", i, t,
+            new[] { 35468, 35814, 35516 }[i], new[] { 40258, 39876, 40022 }[i], new[] { 32189, 32190, 32284 }[i], true, false, false)).ToList();
+        laps.Add(new LapRow(9, 1, DateTime.Now, "monza", "c", "P", 9, 100000, 1, 1, 1, false, false, false));  // 무효 랩은 제외
+        var s = Stats.Summarize(laps);
+        Assert.Equal(107822, s.BestMs);
+        Assert.Equal(107872.33, s.MeanMs!.Value, 2);
+        Assert.Equal(46.98, s.StdevMs!.Value, 1);
+        Assert.Equal(107533, s.IdealMs);
+        Assert.Equal((4, 3), (s.Count, s.CleanCount));
+    }
+
+    [Fact]
+    public void Dominance_FindsFasterRegion()
+    {
+        // 랩 B는 트랙 앞 절반(0~0.5)에서 더 빠르고, 랩 A는 뒤 절반에서 더 빠르다. 전체는 A가 0.5초 빠름.
+        var a = MakeTrace(107500, p => p < 0.5f ? 1.0f : 1.2f);
+        var b = MakeTrace(108000, p => p < 0.5f ? 1.2f : 1.0f);
+        var r = Dominance.Compare(a, b, 100);
+        Assert.Equal(-500, r.LapDiffMs);
+        Assert.True(r.AFaster.Skip(55).Take(40).All(x => x));     // 뒤 절반은 A
+        Assert.True(r.AFaster.Skip(5).Take(40).All(x => !x));     // 앞 절반은 B
+        Assert.InRange(r.ShareA, 0.45, 0.55);
+        Assert.InRange(r.DeltaMs.Sum(), -510, -490);              // 구간 차이의 합 = 전체 차이
+    }
+
+    [Fact]
+    public void SharedMemory_ParsesFieldsAtVerifiedOffsets()
+    {
+        var phy = new byte[AccLayout.PhysicsSize];
+        var gfx = new byte[AccLayout.GraphicsSize];
+        var st = new byte[AccLayout.StaticSize];
+        void I(byte[] b, int off, int v) => BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(off), v);
+        void F(byte[] b, int off, float v) => BinaryPrimitives.WriteSingleLittleEndian(b.AsSpan(off), v);
+        void W(byte[] b, int off, string v) => Encoding.Unicode.GetBytes(v).CopyTo(b, off);
+
+        I(phy, AccLayout.Physics.PacketId, 77); F(phy, AccLayout.Physics.SpeedKmh, 201.5f);
+        I(gfx, AccLayout.Graphics.Status, 2); I(gfx, AccLayout.Graphics.CompletedLaps, 10);
+        I(gfx, AccLayout.Graphics.ICurrentTime, 19600); I(gfx, AccLayout.Graphics.ILastTime, 124832);
+        W(gfx, AccLayout.Graphics.TyreCompound, "dry_compound"); F(gfx, AccLayout.Graphics.NormalizedCarPosition, 0.8307f);
+        I(gfx, AccLayout.Graphics.ActiveCars, 2); I(gfx, AccLayout.Graphics.PlayerCarId, 5);
+        I(gfx, AccLayout.Graphics.CarId + 4, 5);   // 플레이어는 1번 칸
+        F(gfx, AccLayout.Graphics.CarCoordinates + 12, -131.1f); F(gfx, AccLayout.Graphics.CarCoordinates + 20, 668.7f);
+        I(gfx, AccLayout.Graphics.IsValidLap, 1);
+        W(st, AccLayout.Static.Track, "monza"); W(st, AccLayout.Static.CarModel, "ferrari_296_gt3"); I(st, AccLayout.Static.SectorCount, 3);
+
+        var s = AccSharedMemory.Parse(phy, gfx, st);
+        Assert.Equal((77, 2, 10, 19600, 124832), (s.PhysicsPacket, s.Status, s.CompletedLaps, s.CurrentTimeMs, s.LastTimeMs));
+        Assert.Equal(("dry_compound", "monza", "ferrari_296_gt3", 3), (s.Tyre, s.Track, s.Car, s.SectorCount));
+        Assert.Equal((-131.1f, 668.7f, 0.8307f, 201.5f), (s.X, s.Z, s.Position, s.SpeedKmh));
+        Assert.True(s.IsValidLap);
+    }
+}

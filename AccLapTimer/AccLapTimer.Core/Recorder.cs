@@ -1,0 +1,180 @@
+using System.Diagnostics;
+using AccLapTimer.Core.Shm;
+
+namespace AccLapTimer.Core;
+
+public enum GameState { Waiting, Menu, Replay, Live, Pause }
+
+/// <summary>화면에 보여 줄 실시간 상태 (기록 스레드가 만들고 화면이 읽는다. 바뀌지 않는 객체라 스레드 사이에 안전).</summary>
+public sealed record LiveState(
+    GameState State, string Track = "", string Car = "", string Session = "", string Tyre = "",
+    int LapNumber = 0, int CurrentMs = 0, int SectorIndex = 0, int[]? Splits = null, bool LapValid = true,
+    float? DeltaMs = null, int?[]? PbSectors = null, long? SessionId = null);
+
+/// <summary>랩 하나가 저장됐을 때 화면에 알려 주는 내용.</summary>
+public sealed record LapSaved(LapRecord Record, long LapId, long SessionId, int? PrevBestMs, bool IsPersonalBest);
+
+/// <summary>
+/// 게임을 감시하는 기록기. 별도 스레드에서 공유 메모리를 읽어 랩을 판정·저장한다.
+/// 화면과 분리한 이유: 화면이 바쁘거나 멈춰도 1초에 50번 읽는 기록이 밀리지 않게 하려고.
+/// </summary>
+public sealed class Recorder : IDisposable
+{
+    public const int PollMs = 20;                  // 50Hz: 섹터 통과 시점 오차가 작고 CPU 부담은 거의 없다
+    public const int ReconnectMs = 2000;           // 게임이 꺼져 있을 때 재연결 간격
+    public const double StaleSeconds = 5;          // packetId가 이만큼 멈추면 게임이 꺼진 것으로 본다
+
+    private readonly LapStore _store;
+    private readonly AccSharedMemory _shm = new();
+    private readonly LapTracker _tracker = new();
+    private readonly Dictionary<int, long> _sessionIds = [];   // 추적기의 세션 번호 → DB 세션 id
+    private readonly CancellationTokenSource _cts = new();
+    private Thread? _thread;
+    private volatile LiveState _state = new(GameState.Waiting);
+
+    // 실시간 델타용: 지금 서킷·차량의 개인 최고와 그 주행 기록
+    private (string, string)? _pbKey;
+    private LapRow? _pb;
+    private LapTrace? _pbTrace;
+
+    public Recorder(LapStore store) => _store = store;
+
+    public LiveState State => _state;
+
+    /// <summary>주행 기록(도미넌스용)을 모으고 저장할지.</summary>
+    public bool SaveTraces { get => _tracker.CollectTrace; set => _tracker.CollectTrace = value; }
+
+    /// <summary>랩이 저장될 때 (기록 스레드에서 호출된다).</summary>
+    public event Action<LapSaved>? LapSaved;
+
+    /// <summary>오류가 났을 때 (기록 스레드에서 호출된다).</summary>
+    public event Action<Exception>? Error;
+
+    public void Start()
+    {
+        _thread = new Thread(Run) { IsBackground = true, Name = "ACC 기록기" };
+        _thread.Start();
+    }
+
+    public void Dispose()
+    {
+        _cts.Cancel();
+        _thread?.Join(2000);
+        _shm.Dispose();
+    }
+
+    private bool Sleep(int ms) => !_cts.Token.WaitHandle.WaitOne(ms);
+
+    private void Run()
+    {
+        var clock = Stopwatch.StartNew();
+        (int, int)? lastIds = null;
+        double lastChange = 0;
+        bool wasLive = false;
+
+        while (!_cts.IsCancellationRequested)
+        {
+            try
+            {
+                double now = clock.Elapsed.TotalSeconds;
+
+                // 1. 게임 연결: 꺼져 있으면 기다렸다가 켜지면 자동 연결
+                if (!_shm.IsOpen)
+                {
+                    if (!_shm.TryOpen())
+                    {
+                        _state = new LiveState(GameState.Waiting);
+                        if (!Sleep(ReconnectMs)) break;
+                        continue;
+                    }
+                    lastIds = null;
+                    lastChange = now;
+                }
+
+                var snap = _shm.Read();
+
+                // 2. 게임 종료 감지: packetId가 멈췄는지 (일시정지 중에는 멈추는 게 정상이라 제외)
+                var ids = (snap.PhysicsPacket, snap.GraphicsPacket);
+                if (ids != lastIds) { lastIds = ids; lastChange = now; }
+                else if (now - lastChange > StaleSeconds && snap.Status != AccLayout.StatusPause)
+                {
+                    Save(_tracker.Flush());
+                    _tracker.Reset();
+                    wasLive = false;
+                    _shm.Close();   // 닫아야 다음 TryOpen()으로 게임이 다시 켜졌는지 알 수 있다
+                    continue;
+                }
+
+                var sample = Sample.From(snap);
+                // 3. 실제 주행(LIVE)이나 일시정지 중에만 랩을 추적한다
+                if (snap.Status is AccLayout.StatusLive or AccLayout.StatusPause)
+                {
+                    Save(_tracker.Update(sample, now));
+                    wasLive = true;
+                    _state = BuildState(snap);
+                    if (!Sleep(PollMs)) break;
+                }
+                else
+                {
+                    // 메뉴·리플레이에서는 기록하지 않는다 (리플레이를 랩으로 저장하면 중복된다).
+                    // 다만 결승선 통과 직후 바로 메뉴로 나가면 완주를 못 볼 수 있어, 메뉴로 바뀐 첫 값을 한 번 반영한다.
+                    if (snap.Status == AccLayout.StatusOff && wasLive) Save(_tracker.Update(sample, now));
+                    Save(_tracker.Flush());
+                    _tracker.Reset();
+                    wasLive = false;
+                    _state = new LiveState(snap.Status == AccLayout.StatusReplay ? GameState.Replay : GameState.Menu);
+                    if (!Sleep(500)) break;
+                }
+            }
+            catch (Exception ex)
+            {
+                // 한 번의 오류로 기록기가 멈추지 않게 한다 (DB 잠김 등). 알리고 잠시 쉬었다가 계속.
+                Error?.Invoke(ex);
+                if (!Sleep(1000)) break;
+            }
+        }
+    }
+
+    private LiveState BuildState(AccSnapshot s)
+    {
+        if (_pbKey != (s.Track, s.Car)) LoadPb(s.Track, s.Car);
+        float? delta = null;
+        // 실시간 델타: 지금 위치에서 개인 최고 랩은 몇 ms에 지나갔는지와 비교 (결승선 근처는 값이 튀어 뺀다)
+        if (_pbTrace != null && s.Position is > 0.02f and < 0.98f && s.CurrentTimeMs > 0)
+            delta = s.CurrentTimeMs - _pbTrace.TimeAt(s.Position);
+        _sessionIds.TryGetValue(_tracker.SessionGeneration, out var sid);
+        return new LiveState(
+            s.Status == AccLayout.StatusPause ? GameState.Pause : GameState.Live,
+            s.Track, s.Car, AccLayout.SessionName(s.Session), s.Tyre,
+            s.CompletedLaps + 1, s.CurrentTimeMs, s.SectorIndex, [.. _tracker.CurrentSplits], _tracker.CurrentLapValid,
+            delta, _pb?.Sectors, sid == 0 ? null : sid);
+    }
+
+    private void LoadPb(string track, string car)
+    {
+        _pbKey = (track, car);
+        _pb = _store.BestLap(track, car);
+        var withTrace = _store.BestLapWithTrace(track, car);
+        _pbTrace = withTrace == null ? null : _store.LoadTrace(withTrace.Id);
+    }
+
+    private void Save(List<LapRecord> records)
+    {
+        foreach (var r in records)
+        {
+            if (!_sessionIds.TryGetValue(r.SessionGeneration, out var sid))
+            {
+                // 세션은 첫 랩이 저장될 때 만든다 (랩 없이 끝난 세션은 남기지 않는다). 시작 시각은 첫 랩이 시작된 때.
+                sid = _store.CreateSession(r.RecordedAt.AddMilliseconds(-r.LapTimeMs), r.Track, r.Car, r.Session);
+                _sessionIds[r.SessionGeneration] = sid;
+            }
+            // 신기록 판정은 저장하기 "전"의 최고 기록과 비교해야 한다.
+            var prev = _store.BestLap(r.Track, r.Car);
+            long id = _store.InsertLap(r, sid, SaveTraces);
+            bool clean = r.IsValid && !r.IsPitLap;
+            bool pb = clean && (prev == null || r.LapTimeMs < prev.LapTimeMs);
+            if (pb) _pbKey = null;   // 다음 상태 계산 때 새 개인 최고(와 주행 기록)를 다시 불러온다
+            LapSaved?.Invoke(new LapSaved(r, id, sid, prev?.LapTimeMs, pb));
+        }
+    }
+}

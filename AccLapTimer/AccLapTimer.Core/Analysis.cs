@@ -1,0 +1,102 @@
+namespace AccLapTimer.Core;
+
+public sealed record LapStats(int Count, int CleanCount, int? BestMs, double? MeanMs, double? StdevMs, int?[] BestSectors, int? IdealMs);
+
+public static class Stats
+{
+    /// <summary>
+    /// 최고·평균·표준편차·섹터별 최고·이론 최고를 계산한다.
+    /// 평균과 표준편차는 정상 랩(유효 + 피트 아님)만으로 계산한다. includeAll이 true면 모든 랩으로.
+    /// 이론 최고 = 섹터별 최고의 합: 어디서 시간을 더 줄일 수 있는지 보여 준다.
+    /// </summary>
+    public static LapStats Summarize(IReadOnlyCollection<LapRow> laps, bool includeAll = false)
+    {
+        var used = laps.Where(l => includeAll || l.IsClean).ToList();
+        var times = used.Select(l => (double)l.LapTimeMs).ToList();
+        double? mean = times.Count > 0 ? times.Average() : null;
+        // 표본 표준편차는 랩이 2개 이상이어야 계산된다.
+        double? sd = times.Count >= 2 ? Math.Sqrt(times.Sum(t => (t - mean!.Value) * (t - mean.Value)) / (times.Count - 1)) : null;
+        var bestSectors = new int?[3];
+        for (int i = 0; i < 3; i++)
+        {
+            var vals = used.Select(l => l.Sectors[i]).Where(v => v.HasValue).Select(v => v!.Value).ToList();
+            bestSectors[i] = vals.Count > 0 ? vals.Min() : null;
+        }
+        int? ideal = bestSectors.All(v => v.HasValue) ? bestSectors.Sum(v => v!.Value) : null;
+        return new LapStats(laps.Count, laps.Count(l => l.IsClean), used.Count > 0 ? used.Min(l => l.LapTimeMs) : null,
+            mean, sd, bestSectors, ideal);
+    }
+}
+
+/// <summary>두 랩의 구간별 비교 결과.</summary>
+public sealed record DominanceResult(
+    int MiniSectors, bool[] AFaster, float[] DeltaMs, double ShareA, int[] Boundaries, int LapDiffMs);
+
+public static class Dominance
+{
+    public const int DefaultMiniSectors = 150;
+
+    /// <summary>
+    /// 트랙을 미니 섹터로 나누고, 각 구간을 지나는 데 걸린 시간을 비교한다.
+    /// 두 주행 기록은 같은 위치 지점(LapTrace.Points)으로 맞춰져 있으므로 같은 칸끼리 바로 뺄 수 있다.
+    /// 진행률은 트랙 길이에 비례하므로, 이긴 구간 수의 비율이 곧 트랙 길이 기준 비율이다.
+    /// </summary>
+    public static DominanceResult Compare(LapTrace a, LapTrace b, int miniSectors = DefaultMiniSectors)
+    {
+        if (a.Points != b.Points) throw new ArgumentException("두 주행 기록의 점 수가 다릅니다.");
+        int n = a.Points;
+        var bounds = Enumerable.Range(0, miniSectors + 1).Select(k => (int)Math.Round((double)k * n / miniSectors)).ToArray();
+        float TimeAtIdx(LapTrace t, int i) => i >= n ? t.LapTimeMs : t.Time[i];
+
+        var aFaster = new bool[miniSectors];
+        var delta = new float[miniSectors];
+        int winsA = 0;
+        for (int k = 0; k < miniSectors; k++)
+        {
+            float da = TimeAtIdx(a, bounds[k + 1]) - TimeAtIdx(a, bounds[k]);
+            float db = TimeAtIdx(b, bounds[k + 1]) - TimeAtIdx(b, bounds[k]);
+            delta[k] = da - db;            // 음수 = 랩 A가 빠름
+            aFaster[k] = da <= db;
+            if (aFaster[k]) winsA++;
+        }
+        return new DominanceResult(miniSectors, aFaster, delta, (double)winsA / miniSectors, bounds, a.LapTimeMs - b.LapTimeMs);
+    }
+}
+
+public static class Format
+{
+    /// <summary>밀리초를 m:ss.mmm (1분 미만은 ss.mmm) 형식으로.</summary>
+    public static string Lap(double? ms)
+    {
+        if (ms == null) return "—";
+        long v = (long)Math.Round(ms.Value);
+        string sign = v < 0 ? "−" : "";
+        v = Math.Abs(v);
+        long m = v / 60000, s = v % 60000 / 1000, milli = v % 1000;
+        return m > 0 ? $"{sign}{m}:{s:00}.{milli:000}" : $"{sign}{s}.{milli:000}";
+    }
+
+    /// <summary>차이 표시: +0.079 / −0.214.</summary>
+    public static string Delta(double ms) => (ms < 0 ? "−" : "+") + (Math.Abs(ms) / 1000).ToString("0.000");
+
+    /// <summary>ACC 내부 서킷 이름을 보기 좋게. 모르는 이름은 첫 글자만 대문자로.</summary>
+    public static string Track(string id) => id switch
+    {
+        "monza" => "Monza", "spa" => "Spa-Francorchamps", "nurburgring" => "Nürburgring", "nurburgring_24h" => "Nürburgring 24h",
+        "silverstone" => "Silverstone", "brands_hatch" => "Brands Hatch", "barcelona" => "Barcelona", "hungaroring" => "Hungaroring",
+        "misano" => "Misano", "paul_ricard" => "Paul Ricard", "zandvoort" => "Zandvoort", "zolder" => "Zolder",
+        "imola" => "Imola", "kyalami" => "Kyalami", "laguna_seca" => "Laguna Seca", "mount_panorama" => "Mount Panorama",
+        "suzuka" => "Suzuka", "oulton_park" => "Oulton Park", "donington" => "Donington", "snetterton" => "Snetterton",
+        "cota" => "COTA", "indianapolis" => "Indianapolis", "watkins_glen" => "Watkins Glen", "valencia" => "Valencia",
+        "red_bull_ring" => "Red Bull Ring", "nordschleife" => "Nordschleife",
+        _ => id.Length > 0 ? char.ToUpper(id[0]) + id[1..].Replace('_', ' ') : id,
+    };
+
+    public static string Session(string s) => s switch
+    {
+        "PRACTICE" => "연습", "QUALIFY" => "예선", "RACE" => "레이스", "HOTLAP" => "핫랩", "TIME_ATTACK" => "타임어택",
+        "HOTSTINT" => "핫스틴트", "HOTLAP_SUPERPOLE" => "슈퍼폴", _ => s,
+    };
+
+    public static string Tyre(string t) => t switch { "dry_compound" => "드라이", "wet_compound" => "웻", "" => "—", _ => t };
+}

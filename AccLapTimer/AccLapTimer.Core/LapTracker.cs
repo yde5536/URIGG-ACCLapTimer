@@ -1,0 +1,228 @@
+using AccLapTimer.Core.Shm;
+
+namespace AccLapTimer.Core;
+
+/// <summary>한 번 폴링했을 때 랩 판정에 필요한 값.</summary>
+public sealed record Sample(
+    int Status, string Session, int CompletedLaps, int CurrentTimeMs, int LastTimeMs,
+    int SectorIndex, int LastSectorMs, bool InPitLane, bool IsValidLap,
+    string Track, string Car, string Player, int SectorCount = 3,
+    float Position = 0, float X = 0, float Z = 0, float Speed = 0, float Gas = 0, float Brake = 0)
+{
+    public static Sample From(AccSnapshot s) => new(
+        s.Status, AccLayout.SessionName(s.Session), s.CompletedLaps, s.CurrentTimeMs, s.LastTimeMs,
+        s.SectorIndex, s.LastSectorMs, s.InPitLane || s.InPit, s.IsValidLap,
+        s.Track, s.Car, s.Player, s.SectorCount, s.Position, s.X, s.Z, s.SpeedKmh, s.Gas, s.Brake);
+}
+
+/// <summary>확정된 랩 하나.</summary>
+public sealed record LapRecord(
+    DateTime RecordedAt, string Track, string Car, string Session, string Player,
+    int LapNumber, int LapTimeMs, int[]? SectorsMs, bool IsValid, bool IsPitLap,
+    LapTrace? Trace, int SessionGeneration);
+
+/// <summary>
+/// 랩 완주 감지 상태 머신. 파이썬 버전(lap_tracker.py)을 옮긴 것으로, 판정 규칙은 같다.
+/// 공유 메모리와 분리해 둔 이유: 게임 없이 Sample만 넣어 이 로직을 테스트할 수 있게 하려고.
+/// </summary>
+public sealed class LapTracker
+{
+    /// <summary>
+    /// completedLaps가 늘어난 뒤 iLastTime이 바뀌기를 기다리는 최대 시간(초).
+    /// 두 값이 같은 프레임에 바뀐다는 보장이 없어서, 바로 저장하면 전전 랩 시간을 저장할 수 있다.
+    /// </summary>
+    public const double PendingTimeout = 1.5;
+
+    /// <summary>
+    /// 새 랩이 시작된 직후 이 시간(ms) 동안은 isValidLap을 무시한다.
+    /// 결승선을 지난 프레임에 이전 랩의 "무효"가 잠시 남아 있으면 새 랩까지 무효가 되기 때문.
+    /// </summary>
+    public const int ValidFlagGraceMs = 1000;
+
+    private sealed class Pending
+    {
+        public int LapNumber; public bool IsValid; public bool IsPit; public List<int> Splits = [];
+        public bool Complete; public string Track = "", Car = "", Session = "", Player = "";
+        public int SectorCount; public int PrevLastTime; public double Deadline; public int LatestLastTime;
+        public List<TraceSample> Trace = []; public int Generation;
+    }
+
+    private (string, string, string)? _key;   // (서킷, 차량, 세션) — 바뀌면 다른 세션
+    private int _prevCompleted, _prevSector, _prevCurrentTime, _prevLastTime;
+    private bool _lapValid = true, _lapPit, _observedFromStart;
+    private List<int> _splits = [];           // 현재 랩의 누적 스플릿(ms): [S1 끝, S2 끝, ...]
+    private List<TraceSample> _trace = [];    // 현재 랩의 주행 기록 (위치·속도)
+    private Pending? _pending;
+
+    /// <summary>세션이 새로 시작될 때마다 1씩 는다. 저장할 때 세션 행을 나누는 데 쓴다.</summary>
+    public int SessionGeneration { get; private set; }
+
+    /// <summary>주행 기록을 모을지 (설정에서 끌 수 있다).</summary>
+    public bool CollectTrace { get; set; } = true;
+
+    /// <summary>현재 랩의 누적 스플릿 (화면의 섹터 칸 표시용).</summary>
+    public IReadOnlyList<int> CurrentSplits => _splits;
+
+    /// <summary>현재 랩이 지금까지 유효한지 (랩 도중 한 번이라도 무효가 되면 false).</summary>
+    public bool CurrentLapValid => _lapValid;
+
+    public void Reset()
+    {
+        _key = null;
+        _prevCompleted = _prevSector = _prevCurrentTime = _prevLastTime = 0;
+        _lapValid = true; _lapPit = false; _observedFromStart = false;
+        _splits = []; _trace = []; _pending = null;
+    }
+
+    public List<LapRecord> Update(Sample s, double now)
+    {
+        var output = new List<LapRecord>();
+        var key = (s.Track, s.Car, s.Session);
+
+        // 세션 리셋: 서킷/차량/세션이 바뀌거나, 완주 랩 수가 줄면(재시작) 이전 상태를 이어 쓰면 안 된다.
+        if (_key != null && (key != _key || s.CompletedLaps < _prevCompleted))
+        {
+            output.AddRange(Flush());
+            Reset();
+        }
+
+        if (_key == null)
+        {
+            Start(s, key);
+            return output;
+        }
+
+        // 1) 보류 중인 랩 확정
+        if (_pending != null)
+        {
+            _pending.LatestLastTime = s.LastTimeMs;
+            if (s.LastTimeMs != _pending.PrevLastTime || now >= _pending.Deadline)
+            {
+                var rec = FinalizeLap(_pending, s.LastTimeMs);
+                _pending = null;
+                if (rec != null) output.Add(rec);
+            }
+        }
+
+        bool lapDone = s.CompletedLaps > _prevCompleted;
+
+        // 2) 섹터 통과 (랩 완주와 같은 프레임이면 섹터 0으로 돌아가므로 여기서는 빼고 처리)
+        if (!lapDone && s.SectorIndex == _prevSector + 1)
+            RecordSplit(_prevSector, s);
+
+        // 3) 랩 완주: completedLaps 증가가 가장 확실한 신호
+        if (lapDone)
+        {
+            if (_pending != null)
+            {
+                var rec = FinalizeLap(_pending, _pending.LatestLastTime);
+                if (rec != null) output.Add(rec);
+            }
+            _pending = new Pending
+            {
+                LapNumber = s.CompletedLaps, IsValid = _lapValid, IsPit = _lapPit, Splits = [.. _splits],
+                Complete = _observedFromStart, Track = s.Track, Car = s.Car, Session = s.Session, Player = s.Player,
+                SectorCount = s.SectorCount, PrevLastTime = _prevLastTime, Deadline = now + PendingTimeout,
+                LatestLastTime = s.LastTimeMs, Trace = _trace, Generation = SessionGeneration,
+            };
+            if (s.LastTimeMs != _prevLastTime)
+            {
+                var rec = FinalizeLap(_pending, s.LastTimeMs);
+                _pending = null;
+                if (rec != null) output.Add(rec);
+            }
+            // 새 랩 시작: 이번 랩은 처음부터 보고 있으므로 섹터·주행 기록 계산이 가능하다
+            _lapValid = true;
+            _lapPit = s.InPitLane;
+            _splits = [];
+            _trace = [];
+            _observedFromStart = true;
+        }
+        else
+        {
+            // isValidLap은 "현재 랩" 상태만 보여 준다. 랩 도중 한 번이라도 0이면 그 랩 전체가 무효.
+            if (s.CurrentTimeMs >= ValidFlagGraceMs && !s.IsValidLap) _lapValid = false;
+            // 피트 레인을 한 번이라도 지난 랩은 아웃/인 랩이라 기록 비교에서 뺀다.
+            if (s.InPitLane) _lapPit = true;
+        }
+
+        if (CollectTrace && _observedFromStart && s.Status == AccLayout.StatusLive)
+            _trace.Add(new TraceSample(s.Position, s.CurrentTimeMs, s.X, s.Z, s.Speed, s.Gas, s.Brake));
+
+        _prevCompleted = s.CompletedLaps;
+        _prevSector = s.SectorIndex;
+        _prevCurrentTime = s.CurrentTimeMs;
+        _prevLastTime = s.LastTimeMs;
+        return output;
+    }
+
+    /// <summary>메뉴로 나가거나 게임이 꺼질 때, 보류 중인 랩을 마지막으로 본 값으로 확정한다.</summary>
+    public List<LapRecord> Flush()
+    {
+        if (_pending == null) return [];
+        var p = _pending;
+        _pending = null;
+        var rec = FinalizeLap(p, p.LatestLastTime);
+        return rec == null ? [] : [rec];
+    }
+
+    private void Start(Sample s, (string, string, string) key)
+    {
+        _key = key;
+        SessionGeneration++;
+        _prevCompleted = s.CompletedLaps;
+        _prevSector = s.SectorIndex;
+        _prevCurrentTime = s.CurrentTimeMs;
+        _prevLastTime = s.LastTimeMs;
+        _lapPit = s.InPitLane;
+        // 랩 도중에 켰다면 앞쪽 섹터와 유효 여부를 놓쳤으므로 "불완전". 랩 시작 직후(섹터 0, 2초 이내)는 인정.
+        _observedFromStart = s.SectorIndex == 0 && s.CurrentTimeMs is >= 0 and < 2000;
+        _lapValid = s.IsValidLap || s.CurrentTimeMs < ValidFlagGraceMs;
+        _splits = [];
+        _trace = [];
+    }
+
+    /// <summary>
+    /// 섹터가 끝났을 때 누적 스플릿을 저장한다.
+    /// lastSectorTime이 "그 섹터만의 시간"인지 "랩 시작부터의 누적"인지는 버전마다 다르게 보고된다.
+    /// 그래서 직접 잰 근사 누적값(직전 iCurrentTime)과 비교해 더 가까운 해석을 고른다.
+    /// 근사값만 쓰지 않는 이유: 폴링 간격만큼 오차가 생기기 때문(게임 값은 ms 단위로 정확).
+    /// </summary>
+    private void RecordSplit(int finishedSector, Sample s)
+    {
+        if (_splits.Count != finishedSector)
+        {
+            // 앞 섹터를 놓쳤다면 누적값이 틀어지므로 이번 랩 섹터는 포기한다.
+            _observedFromStart = false;
+            return;
+        }
+        int approxCum = _prevCurrentTime;
+        int prevCum = _splits.Count > 0 ? _splits[^1] : 0;
+        int raw = s.LastSectorMs;
+        int cum;
+        if (raw <= 0 || raw == AccLayout.InvalidTime) cum = approxCum;
+        else if (finishedSector == 0) cum = raw;   // 첫 섹터는 두 해석이 같다
+        else if (Math.Abs(raw - approxCum) <= Math.Abs(prevCum + raw - approxCum)) cum = raw;
+        else cum = prevCum + raw;
+        _splits.Add(cum);
+    }
+
+    private static LapRecord? FinalizeLap(Pending p, int lapTimeMs)
+    {
+        // 랩타임이 없거나(INT_MAX) 0이면 실제 랩이 아니다 (세션 시작 직후 등).
+        if (lapTimeMs <= 0 || lapTimeMs == AccLayout.InvalidTime) return null;
+        int[]? sectors = null;
+        if (p.Complete && p.Splits.Count == p.SectorCount - 1)
+        {
+            // 마지막 섹터는 따로 알려 주지 않으므로 "랩타임 - 마지막 스플릿"으로 구한다.
+            var cums = p.Splits.Append(lapTimeMs).ToArray();
+            sectors = new int[cums.Length];
+            sectors[0] = cums[0];
+            for (int i = 1; i < cums.Length; i++) sectors[i] = cums[i] - cums[i - 1];
+            if (sectors.Any(x => x <= 0)) sectors = null;  // 어긋났다면 틀린 값을 저장하느니 비운다
+        }
+        var trace = p.Complete ? LapTrace.Build(p.Trace, lapTimeMs) : null;
+        return new LapRecord(DateTime.Now, p.Track, p.Car, p.Session, p.Player, p.LapNumber, lapTimeMs,
+            sectors, p.IsValid, p.IsPit, trace, p.Generation);
+    }
+}
