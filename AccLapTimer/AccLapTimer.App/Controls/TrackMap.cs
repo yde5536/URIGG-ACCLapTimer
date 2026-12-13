@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
 using AccLapTimer.Core;
@@ -121,6 +121,7 @@ public sealed class TrackMap : FrameworkElement
         // 출발·결승선: 진행 방향에 수직인 흰 막대 (섹터 막대보다 길고 밝게)
         var (p0, n0) = Across(0);
         Bar(dc, p0, n0 * 13, ink);
+        DrawStartArrow(dc, ink);
 
         if (_hover >= 0) DrawTip(dc, _hover);
     }
@@ -141,6 +142,7 @@ public sealed class TrackMap : FrameworkElement
         }
         var (s0, n0) = Across(0);
         placed.Add(s0 + n0 * 13); placed.Add(s0 - n0 * 13);
+        var (ac, _) = StartArrow(); placed.Add(ac);
         var ink = Ui.Br("Ink");
         var halo = new Pen(Ui.Br("PanelBg"), 3.5) { LineJoin = PenLineJoin.Round };
         var leader = new Pen(Ui.Br("Dim"), 1);
@@ -199,6 +201,36 @@ public sealed class TrackMap : FrameworkElement
         if (d.Length < 1e-6) d = new Vector(1, 0);
         d.Normalize();
         return (_pts[i], new Vector(-d.Y, d.X));
+    }
+
+    /// <summary>출발선 옆 화살표 자리: 길에서 더 떨어진 쪽, 진행 방향 단위 벡터.</summary>
+    private (Point C, Vector D) StartArrow()
+    {
+        var (p, n) = Across(0);
+        var d = new Vector(n.Y, -n.X);
+        Point a = p + n * 28, b = p - n * 28;
+        double da = _pts.Min(q => (q - a).LengthSquared), db = _pts.Min(q => (q - b).LengthSquared);
+        return (da >= db ? a : b, d);
+    }
+
+    private void DrawStartArrow(DrawingContext dc, Brush ink)
+    {
+        var (c, d) = StartArrow();
+        var side = new Vector(-d.Y, d.X);
+        Point tail = c - d * 13, tip = c + d * 13, baseP = tip - d * 9;
+        var head = new StreamGeometry();
+        using (var g = head.Open())
+        {
+            g.BeginFigure(tip, true, true);
+            g.LineTo(baseP + side * 6.5, true, true);
+            g.LineTo(baseP - side * 6.5, true, true);
+        }
+        head.Freeze();
+        var halo = new Pen(Ui.Br("PanelBg"), 5) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
+        dc.DrawLine(halo, tail, baseP);
+        dc.DrawGeometry(null, halo, head);
+        dc.DrawLine(new Pen(ink, 2.5) { StartLineCap = PenLineCap.Round }, tail, baseP + d);
+        dc.DrawGeometry(ink, null, head);
     }
 
     private static void Bar(DrawingContext dc, Point p, Vector half, Brush brush)
