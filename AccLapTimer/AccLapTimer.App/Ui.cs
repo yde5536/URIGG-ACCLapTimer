@@ -173,8 +173,8 @@ public sealed class Table : StackPanel
         }
         return new Border
         {
-            Child = g, Background = Brushes.Transparent, CornerRadius = new CornerRadius(header ? 0 : 6),
-            BorderBrush = Br("Line"), BorderThickness = new Thickness(0, 0, 0, header ? 1 : 0),
+            Child = g, Background = Brushes.Transparent,
+            BorderBrush = Br("Line"), BorderThickness = new Thickness(0, 0, 0, 1),      // 행마다 가로선
             Padding = new Thickness(12, header ? 6 : 9, 12, header ? 8 : 9),
         };
     }

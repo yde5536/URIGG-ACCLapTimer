@@ -23,6 +23,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private readonly HashSet<IView> _stale = [];   // 데이터가 바뀌어 다음에 보일 때 다시 읽어야 하는 화면
     private GameState? _shownState;
+    private TimingWidget? _widget;
 
     public MainWindow()
     {
@@ -32,7 +33,7 @@ public partial class MainWindow : Window
         _records = new RecordsView(_svc);
         _sessions = new SessionsView(_svc, OpenCompareForSession);
         _compare = new CompareView(_svc);
-        _settings = new SettingsView(_svc);
+        _settings = new SettingsView(_svc, SetWidget);
 
         var s = _svc.Settings;
         if (s.WindowWidth is double w && w >= MinWidth) Width = Math.Min(w, SystemParameters.WorkArea.Width);
@@ -45,10 +46,11 @@ public partial class MainWindow : Window
         _timer.Tick += (_, _) => Tick();
         _timer.Start();
         StateChanged += (_, _) => OnWindowStateChanged();
-        Closing += (_, _) => SaveSize();
+        Closing += (_, _) => { _closing = true; SaveSize(); _widget?.Close(); };
 
         Show(_drive);
         Tick();
+        if (s.ShowWidget) SetWidget(true);
         _svc.StartAutoUpdate();
     }
 
@@ -56,6 +58,8 @@ public partial class MainWindow : Window
     {
         var st = _svc.Recorder.State;
         if (_svc.Purple.OnTick(st) && _svc.Settings.PurpleSound) Sound.PlayPurple();
+        var timing = _svc.Timing.Update(st, DateTime.Now);      // 위젯이 닫혀 있어도 미니 섹터는 계속 잰다
+        _widget?.Show(timing);
         if (Host.Content == _drive) _drive.Tick(st);
         if (Host.Content == _settings) _settings.Tick(st);
         if (_shownState != st.State) { _shownState = st.State; SetStatus(st.State); }
@@ -111,6 +115,32 @@ public partial class MainWindow : Window
         else if (sender == TabCompare) Show(_compare);
         else if (sender == TabSettings) Show(_settings);
     }
+
+    private void Widget_Click(object sender, RoutedEventArgs e) => SetWidget(_widget == null);
+
+    /// <summary>타이밍 위젯 열기·닫기. 다음에 켤 때도 같은 상태로 열리도록 설정에 남긴다.</summary>
+    private void SetWidget(bool open)
+    {
+        if (open && _widget == null)
+        {
+            _widget = new TimingWidget(_svc.Settings);
+            _widget.Closed += (_, _) =>
+            {
+                _widget = null;
+                if (IsLoaded && !_closing) { _svc.Settings.ShowWidget = false; TrySave(); }
+                WidgetButton.Foreground = Ui.Br("Muted");
+                _settings.Refresh();
+            };
+            _widget.Show();
+        }
+        else if (!open) _widget?.Close();
+        _svc.Settings.ShowWidget = open;
+        TrySave();
+        WidgetButton.Foreground = open ? Ui.Br("Blue") : Ui.Br("Muted");
+    }
+
+    private bool _closing;
+    private void TrySave() { try { _svc.Settings.Save(); } catch (Exception) { } }
 
     private void Gear_Click(object sender, RoutedEventArgs e) => TabSettings.IsChecked = true;
 

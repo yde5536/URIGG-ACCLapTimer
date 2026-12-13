@@ -15,6 +15,9 @@ public sealed class AppSettings
     public bool PbSound { get; set; } = true;
     public bool AutoUpdate { get; set; } = true;
     public bool PurpleSound { get; set; } = true;
+    public bool ShowWidget { get; set; }
+    public double? WidgetLeft { get; set; }
+    public double? WidgetTop { get; set; }
     public double? WindowWidth { get; set; }
     public double? WindowHeight { get; set; }
 
@@ -54,6 +57,7 @@ public sealed class AppServices : IDisposable
     public Recorder Recorder { get; private set; } = null!;
     public Updater Updater { get; } = new();
     public PurpleWatcher Purple { get; private set; } = null!;
+    public TimingBoard Timing { get; private set; } = null!;
 
     /// <summary>설치 프로그램으로 설치된 실행 파일인지 (개발 중 실행에서는 자동 업데이트를 하지 않는다).</summary>
     public static bool IsInstalled =>
@@ -73,6 +77,7 @@ public sealed class AppServices : IDisposable
     {
         Store = new LapStore(path);
         Purple = new PurpleWatcher(Store);
+        Timing = new TimingBoard(Store);
         Recorder = new Recorder(Store) { SaveTraces = Settings.SaveTraces };
         Recorder.LapSaved += e => _ui.BeginInvoke(() =>
         {
@@ -80,6 +85,7 @@ public sealed class AppServices : IDisposable
             if (pbChime) Sound.PlayChime();
             // 마지막 섹터는 랩이 끝나야 알 수 있다. 개인 최고 소리가 났으면 겹치지 않게 생략.
             if (Purple.OnLapSaved(e) && Settings.PurpleSound && !pbChime) Sound.PlayPurple();
+            Timing.OnLapSaved(e, DateTime.Now);
             LapSaved?.Invoke(e);
         });
         Recorder.Error += ex => System.Diagnostics.Debug.WriteLine(ex);

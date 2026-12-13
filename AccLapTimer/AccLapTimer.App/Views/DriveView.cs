@@ -182,7 +182,7 @@ public sealed class DriveView : UserControl, IView
         _ideal.Text = Format.Lap(stats.IdealMs);
 
         _laps.Clear();
-        foreach (var l in Enumerable.Reverse(_sessionLaps))
+        foreach (var l in _sessionLaps)
             _laps.AddRow(LapCells(l, best?.LapTimeMs, stats.BestSectors));
         _lapsEmpty.Visibility = _sessionLaps.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }

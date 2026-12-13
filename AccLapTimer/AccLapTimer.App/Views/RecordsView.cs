@@ -88,7 +88,8 @@ public sealed class RecordsView : UserControl, IView
 
         _table.Clear();
         int? best = laps.Where(l => l.IsClean).Select(l => (int?)l.LapTimeMs).Min();
-        foreach (var l in shown.OrderByDescending(l => l.RecordedAt).ThenByDescending(l => l.Id).Take(MaxRows))
+        // 표는 위에서 아래로 시간순 (새 랩이 아래에 붙는다). 너무 길면 최근 것만.
+        foreach (var l in shown.OrderByDescending(l => l.RecordedAt).ThenByDescending(l => l.Id).Take(MaxRows).Reverse())
         {
             var c = DriveView.LapCells(l, best, st.BestSectors);
             _table.AddRow([new(l.RecordedAt.ToString("yyyy-MM-dd HH:mm"), "Muted"), new(Format.Session(l.SessionType), "Muted"), c[0], c[1], c[2], c[3], c[4], c[6]]);

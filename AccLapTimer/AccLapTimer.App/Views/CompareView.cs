@@ -29,7 +29,7 @@ public sealed class CompareView : UserControl, IView
     public CompareView(AppServices svc)
     {
         _svc = svc;
-        _combo.SelectionChanged += (_, _) => { if (!_loading) LoadLaps(); };
+        _combo.SelectionChanged += (_, _) => { if (!_loading) LoadLaps(defaults: true); };
         _lapA.SelectionChanged += (_, _) => { if (!_loading) Show(); };
         _lapB.SelectionChanged += (_, _) => { if (!_loading) Show(); };
 
@@ -75,15 +75,26 @@ public sealed class CompareView : UserControl, IView
         Width = 10, Height = 10, RadiusX = 2, RadiusY = 2, Fill = Br(brush), Margin = M(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center,
     };
 
+    /// <summary>
+    /// 처음 열 때와 새 랩이 저장됐을 때 불린다: 가장 최근에 달린 서킷·차량을 고르고
+    /// 기본 비교(가장 빠른 랩 vs 방금 랩)로 맞춘다. 새 기록이 없으면 다시 불리지 않으므로 직접 고른 비교는 유지된다.
+    /// </summary>
     public void Refresh()
     {
-        var prev = _combo.SelectedItem as ComboItem;
         _loading = true;
         _combo.Items.Clear();
-        foreach (var (t, c) in _svc.Store.Combos()) _combo.Items.Add(new ComboItem(t, c));
-        _combo.SelectedItem = _combo.Items.Cast<ComboItem>().FirstOrDefault(i => i == prev) ?? (_combo.Items.Count > 0 ? _combo.Items[0] : null);
+        ComboItem? latest = null;
+        DateTime latestAt = DateTime.MinValue;
+        foreach (var (t, c) in _svc.Store.Combos())
+        {
+            var item = new ComboItem(t, c);
+            _combo.Items.Add(item);
+            var last = _svc.Store.LapsWithTrace(t, c).FirstOrDefault();      // 최근 순
+            if (last != null && last.RecordedAt > latestAt) { latestAt = last.RecordedAt; latest = item; }
+        }
+        _combo.SelectedItem = latest ?? (_combo.Items.Count > 0 ? _combo.Items[0] : null);
         _loading = false;
-        LoadLaps();
+        LoadLaps(defaults: true);
     }
 
     /// <summary>세션 탭에서 "이 세션 랩 비교하기": A = 세션 최고, B = 개인 최고(같으면 세션 2위).</summary>
@@ -93,39 +104,70 @@ public sealed class CompareView : UserControl, IView
         if (laps.Count == 0) return;
         Refresh();
         _combo.SelectedItem = _combo.Items.Cast<ComboItem>().FirstOrDefault(i => i.Track == laps[0].Track && i.Car == laps[0].Car);
-        var items = _lapA.Items.Cast<LapItem>().ToList();
+        var items = _lapA.Items.Cast<LapItem>().Where(i => !i.Auto).ToList();
         var inSession = items.Where(i => i.Lap.SessionId == sessionId).OrderBy(i => i.Lap.LapTimeMs).ToList();
         if (inSession.Count == 0) return;
         var a = inSession[0];
         var b = items.Where(i => i.Lap.Id != a.Lap.Id && i.Lap.IsClean).OrderBy(i => i.Lap.LapTimeMs).FirstOrDefault();
         if (b != null && b.Lap.LapTimeMs > a.Lap.LapTimeMs && inSession.Count > 1) b = inSession[1];   // 세션 최고가 개인 최고이면 세션 2위와
         _loading = true;
-        _lapA.SelectedItem = a;
-        _lapB.SelectedItem = _lapB.Items.Cast<LapItem>().FirstOrDefault(i => i.Lap.Id == b?.Lap.Id) ?? _lapB.SelectedItem;
+        _lapA.SelectedItem = _lapA.Items.Cast<LapItem>().First(i => !i.Auto && i.Lap.Id == a.Lap.Id);
+        _lapB.SelectedItem = _lapB.Items.Cast<LapItem>().FirstOrDefault(i => !i.Auto && i.Lap.Id == b?.Lap.Id) ?? _lapB.SelectedItem;
         _loading = false;
         Show();
     }
 
-    private void LoadLaps()
+    /// <summary>
+    /// 랩 목록: 맨 위에 "가장 빠른 랩 (자동)", 그 아래 빠른 순.
+    /// 기본 비교: 랩 A = 가장 빠른 랩, 랩 B = 방금 랩. 방금 랩이 가장 빠른 랩이면 그 전까지의 가장 빠른 랩과.
+    /// </summary>
+    private void LoadLaps(bool defaults = false)
     {
         _loading = true;
-        long? prevA = (_lapA.SelectedItem as LapItem)?.Lap.Id, prevB = (_lapB.SelectedItem as LapItem)?.Lap.Id;
+        var prevA = _lapA.SelectedItem as LapItem; var prevB = _lapB.SelectedItem as LapItem;
         _lapA.Items.Clear(); _lapB.Items.Clear();
+        LapItem? autoA = null, autoB = null;
+        var byTime = new List<LapRow>();
         if (_combo.SelectedItem is ComboItem sel)
         {
-            // 빠른 순서로: 보통 최고 랩끼리 비교하므로
-            var laps = _svc.Store.LapsWithTrace(sel.Track, sel.Car).OrderBy(l => !l.IsClean).ThenBy(l => l.LapTimeMs).ToList();
-            foreach (var l in laps) { _lapA.Items.Add(new LapItem(l)); _lapB.Items.Add(new LapItem(l)); }
+            byTime = _svc.Store.LapsWithTrace(sel.Track, sel.Car);           // 최근 순
+            var fastest = byTime.Where(l => l.IsClean).MinBy(l => l.LapTimeMs);
+            if (fastest != null)
+            {
+                _lapA.Items.Add(autoA = new LapItem(fastest, Auto: true));
+                _lapB.Items.Add(autoB = new LapItem(fastest, Auto: true));
+            }
+            foreach (var l in byTime.OrderBy(l => !l.IsClean).ThenBy(l => l.LapTimeMs))
+            { _lapA.Items.Add(new LapItem(l)); _lapB.Items.Add(new LapItem(l)); }
         }
-        _lapA.SelectedItem = _lapA.Items.Cast<LapItem>().FirstOrDefault(i => i.Lap.Id == prevA) ?? (_lapA.Items.Count > 0 ? _lapA.Items[0] : null);
-        _lapB.SelectedItem = _lapB.Items.Cast<LapItem>().FirstOrDefault(i => i.Lap.Id == prevB) ?? (_lapB.Items.Count > 1 ? _lapB.Items[1] : null);
+
+        LapItem? Find(ComboBox box, LapItem? want) => want == null ? null :
+            box.Items.Cast<LapItem>().FirstOrDefault(i => i.Auto == want.Auto && (i.Auto || i.Lap.Id == want.Lap.Id));
+        LapItem? ById(ComboBox box, long? id) => box.Items.Cast<LapItem>().FirstOrDefault(i => !i.Auto && i.Lap.Id == id);
+
+        if (defaults && byTime.Count > 0)
+        {
+            var latest = byTime[0];
+            var fastest = autoA?.Lap;
+            LapRow? other = latest;
+            if (fastest != null && latest.Id == fastest.Id)
+                other = byTime.Where(l => l.IsClean && (l.RecordedAt, l.Id).CompareTo((latest.RecordedAt, latest.Id)) < 0).MinBy(l => l.LapTimeMs)
+                        ?? byTime.Skip(1).FirstOrDefault();
+            _lapA.SelectedItem = autoA ?? ById(_lapA, latest.Id);
+            _lapB.SelectedItem = ById(_lapB, other?.Id) ?? (_lapB.Items.Count > 1 ? _lapB.Items[^1] : null);
+        }
+        else
+        {
+            _lapA.SelectedItem = Find(_lapA, prevA) ?? (_lapA.Items.Count > 0 ? _lapA.Items[0] : null);
+            _lapB.SelectedItem = Find(_lapB, prevB) ?? (_lapB.Items.Count > 1 ? _lapB.Items[1] : null);
+        }
         _loading = false;
         Show();
     }
 
     private void Show()
     {
-        bool ok = _lapA.Items.Count >= 2;
+        bool ok = _lapA.Items.Cast<LapItem>().Count(i => !i.Auto) >= 2;
         _empty.Visibility = ok ? Visibility.Collapsed : Visibility.Visible;
         _body.Visibility = ok ? Visibility.Visible : Visibility.Collapsed;
         if (!ok || _lapA.SelectedItem is not LapItem ia || _lapB.SelectedItem is not LapItem ib) { _map.Set(null, null, null, []); return; }
@@ -175,9 +217,9 @@ public sealed class CompareView : UserControl, IView
         _sectors.AddRow([new(name, "Muted"), new(Format.Lap(a), Mono: true), new(Format.Lap(b), Mono: true), new(diff, brush, Mono: true, Bold: true)]);
     }
 
-    private sealed record LapItem(LapRow Lap)
+    private sealed record LapItem(LapRow Lap, bool Auto = false)
     {
-        public override string ToString() =>
+        public override string ToString() => Auto ? $"가장 빠른 랩 (자동)  ·  {Format.Lap(Lap.LapTimeMs)}  ·  {Lap.RecordedAt:MM-dd HH:mm}" :
             $"{Format.Lap(Lap.LapTimeMs)}  ·  {Lap.RecordedAt:MM-dd HH:mm}  ·  랩 {Lap.LapNumber}  ·  {Format.Session(Lap.SessionType)}{(Lap.IsValid ? "" : "  · 무효")}";
     }
 }

@@ -76,9 +76,9 @@ public sealed class TrackMap : FrameworkElement
         if (best != _hover) { _hover = best; InvalidateVisual(); }
     }
 
-    private static FormattedText Text(string s, double size, Brush b, bool mono = false) =>
+    private static FormattedText Text(string s, double size, Brush b, bool mono = false, bool bold = false) =>
         new(s, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-            new Typeface(mono ? Ui.Mono : new FontFamily("Segoe UI, Malgun Gothic"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal),
+            new Typeface(mono ? Ui.Mono : new FontFamily("Segoe UI, Malgun Gothic"), FontStyles.Normal, bold ? FontWeights.SemiBold : FontWeights.Normal, FontStretches.Normal),
             size, b, 1.0);
 
     protected override void OnRender(DrawingContext dc)
@@ -105,28 +105,22 @@ public sealed class TrackMap : FrameworkElement
             dc.DrawGeometry(null, _dom.AFaster[k] ? penA : penB, Poly(s, e));
         }
 
-        // 섹터 경계 표시
+        // 섹터 경계: 길을 가로지르는 회색 막대 + 바깥 끝에 "S2"·"S3"
         var ink = Ui.Br("Ink");
         for (int i = 0; i < _sectorIdx.Length; i++)
         {
-            var p = _pts[Math.Clamp(_sectorIdx[i], 0, _pts.Length - 1)];
-            dc.DrawEllipse(Ui.Br("PanelBg"), new Pen(ink, 2), p, 6, 6);
-            var t = Text($"S{i + 2}", 12, Ui.Br("Muted"));
-            dc.DrawText(t, new Point(p.X + 9, p.Y - t.Height - 2));
+            var (p, n) = Across(_sectorIdx[i]);
+            Bar(dc, p, n * 11, Ui.Br("Muted"));
+            var t = Text($"S{i + 2}", 11, Ui.Br("Muted"));
+            var lp = p + n * 22;
+            dc.DrawText(t, new Point(lp.X - t.Width / 2, lp.Y - t.Height / 2));
         }
 
         DrawCorners(dc);
 
-        // 출발·결승선: 진행 방향에 수직인 흰 선 (글자는 길과 겹쳐 읽기 어려워 넣지 않는다)
-        var p0 = _pts[0]; var p1 = _pts[Math.Min(5, _pts.Length - 1)];
-        var dir = p1 - p0;
-        if (dir.Length > 0)
-        {
-            dir.Normalize();
-            var n = new Vector(-dir.Y, dir.X) * 13;
-            dc.DrawLine(new Pen(Ui.Br("PanelBg"), 7) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, p0 - n, p0 + n);
-            dc.DrawLine(new Pen(ink, 3) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, p0 - n, p0 + n);
-        }
+        // 출발·결승선: 진행 방향에 수직인 흰 막대 (섹터 막대보다 길고 밝게)
+        var (p0, n0) = Across(0);
+        Bar(dc, p0, n0 * 13, ink);
 
         if (_hover >= 0) DrawTip(dc, _hover);
     }
@@ -142,10 +136,13 @@ public sealed class TrackMap : FrameworkElement
         var placed = new List<Point>();
         foreach (int si in _sectorIdx)
         {
-            var sp = _pts[Math.Clamp(si, 0, _pts.Length - 1)];
-            placed.Add(sp); placed.Add(new Point(sp.X + 17, sp.Y - 11));
+            var (sp, sn) = Across(si);
+            placed.Add(sp + sn * 11); placed.Add(sp - sn * 11); placed.Add(sp + sn * 22);
         }
-        var fill = Ui.Br("InnerBg"); var ring = new Pen(Ui.Br("InputLine"), 1); var ink = Ui.Br("Ink");
+        var (s0, n0) = Across(0);
+        placed.Add(s0 + n0 * 13); placed.Add(s0 - n0 * 13);
+        var ink = Ui.Br("Ink");
+        var halo = new Pen(Ui.Br("PanelBg"), 3.5) { LineJoin = PenLineJoin.Round };
         var leader = new Pen(Ui.Br("Dim"), 1);
         int last = _pts.Length - 1;
         foreach (var c in _corners)
@@ -174,10 +171,12 @@ public sealed class TrackMap : FrameworkElement
             }
             var at = pos ?? apex + outward * 18;
             placed.Add(at);
-            if ((at - apex).Length > 23) dc.DrawLine(leader, apex + (at - apex) / (at - apex).Length * 6, at - (at - apex) / (at - apex).Length * 9.5);
-            dc.DrawEllipse(fill, ring, at, 9.5, 9.5);
-            var t = Text(c.Number.ToString(), 11, ink);
-            dc.DrawText(t, new Point(at.X - t.Width / 2, at.Y - t.Height / 2));
+            if ((at - apex).Length > 26) dc.DrawLine(leader, apex + (at - apex) / (at - apex).Length * 6, at - (at - apex) / (at - apex).Length * 9);
+            // 숫자만: 바탕색 테두리를 둘러 길이나 배경 위에서도 읽히게
+            var t = Text(c.Number.ToString(), 12.5, ink, bold: true);
+            var geo = t.BuildGeometry(new Point(at.X - t.Width / 2, at.Y - t.Height / 2));
+            dc.DrawGeometry(null, halo, geo);
+            dc.DrawGeometry(ink, null, geo);
         }
     }
 
@@ -190,6 +189,22 @@ public sealed class TrackMap : FrameworkElement
             if (dx * dx + dy * dy < m2) return true;
         }
         return false;
+    }
+
+    /// <summary>칸 i의 위치와, 진행 방향에 수직인 단위 벡터.</summary>
+    private (Point P, Vector N) Across(int i)
+    {
+        i = Math.Clamp(i, 0, _pts.Length - 1);
+        var d = _pts[Math.Min(_pts.Length - 1, i + 4)] - _pts[Math.Max(0, i - 4)];
+        if (d.Length < 1e-6) d = new Vector(1, 0);
+        d.Normalize();
+        return (_pts[i], new Vector(-d.Y, d.X));
+    }
+
+    private static void Bar(DrawingContext dc, Point p, Vector half, Brush brush)
+    {
+        dc.DrawLine(new Pen(Ui.Br("PanelBg"), 7) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, p - half, p + half);
+        dc.DrawLine(new Pen(brush, 3) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, p - half, p + half);
     }
 
     private StreamGeometry Poly(int from, int to)

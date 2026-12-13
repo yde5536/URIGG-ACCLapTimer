@@ -226,7 +226,7 @@ public sealed class LapStore
             ("$t", track), ("$c", car));
 
     public List<LapRow> SessionLaps(long sessionId) =>
-        QueryLaps("WHERE l.session_id=$s ORDER BY l.lap_number DESC, l.id DESC", ("$s", sessionId));
+        QueryLaps("WHERE l.session_id=$s ORDER BY l.lap_number, l.id", ("$s", sessionId));   // 달린 순서대로
 
     public List<LapRow> LapsWithTrace(string track, string car) =>
         QueryLaps("WHERE l.track=$t AND l.car_model=$c AND EXISTS(SELECT 1 FROM lap_traces t WHERE t.lap_id=l.id) ORDER BY l.recorded_at DESC, l.id DESC",
