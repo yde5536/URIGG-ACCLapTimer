@@ -101,13 +101,12 @@ public sealed class TrackMap : FrameworkElement
         const double pad = 28;
         double w = Math.Max(10, ActualWidth - pad * 2), h = Math.Max(10, ActualHeight - pad * 2);
         _scale = Math.Min(w / Math.Max(1, maxX - minX), h / Math.Max(1, maxZ - minZ));
-        // 가운데 정렬, 북쪽이 위 (지도처럼 항상 고정).
-        // ACC 좌표는 +X = 동쪽, +Z = 남쪽: 몬차 실제 위치(OpenStreetMap)와 맞춰 확인
-        // (파라볼리카가 남서쪽, 메인 직선은 거의 정북으로 달림 → 주행 기록의 직선 방향과 3° 안에서 일치).
-        _ox = pad + (w - (maxX - minX) * _scale) / 2 - minX * _scale;
-        _oy = pad + (h - (maxZ - minZ) * _scale) / 2 - minZ * _scale;
+        // 가운데 정렬. 위에서 내려다본 모양이 되려면 게임 좌표의 x와 z를 둘 다 뒤집어야 한다
+        // (게임은 왼손 좌표계라 x를 그대로 쓰면 좌우가 바뀐다. 몬차가 시계 반대 방향으로 그려져서 확인).
+        _ox = pad + (w - (maxX - minX) * _scale) / 2 + maxX * _scale;
+        _oy = pad + (h - (maxZ - minZ) * _scale) / 2 + maxZ * _scale;
         _pts = new Point[a.Points];
-        for (int i = 0; i < a.Points; i++) _pts[i] = new Point(_ox + a.X[i] * _scale, _oy + a.Z[i] * _scale);
+        for (int i = 0; i < a.Points; i++) _pts[i] = new Point(_ox - a.X[i] * _scale, _oy - a.Z[i] * _scale);
 
         // 머리글과 겹치면 길을 오른쪽으로 민다 (오른쪽 여백이 허락하는 만큼)
         var head = HeaderRect();
@@ -170,30 +169,6 @@ public sealed class TrackMap : FrameworkElement
         y += 6;
         dc.DrawRectangle(ABrush, null, new Rect(1, y, 22, 2));
         Put(f, new Point(1, y + 6), "Dim");
-    }
-
-    /// <summary>오른쪽 위 나침반: 지도는 항상 북쪽이 위라 바늘도 고정 (빨간 쪽 = 북).</summary>
-    private void DrawCompass(DrawingContext dc)
-    {
-        const double r = 22;
-        var c = new Point(ActualWidth - r - 6, r + 18);
-        dc.DrawEllipse(Ui.Br("PanelBg"), new Pen(Ui.Br("Line"), 1.5), c, r, r);
-        StreamGeometry Needle(double dir)
-        {
-            var g = new StreamGeometry();
-            using (var s = g.Open())
-            {
-                s.BeginFigure(new Point(c.X, c.Y + dir * (r - 7)), true, true);
-                s.LineTo(new Point(c.X - 5, c.Y), true, true);
-                s.LineTo(new Point(c.X + 5, c.Y), true, true);
-            }
-            g.Freeze();
-            return g;
-        }
-        dc.DrawGeometry(Ui.Br("Invalid"), null, Needle(-1));
-        dc.DrawGeometry(Ui.Br("Dim"), null, Needle(1));
-        var n = Text("N", 11, Ui.Br("Ink"), bold: true);
-        dc.DrawText(n, new Point(c.X - n.Width / 2, c.Y - r - n.Height - 1));
     }
 
     /// <summary>오른쪽 아래 조작 안내 (확대 중이면 배율도).</summary>
@@ -273,7 +248,6 @@ public sealed class TrackMap : FrameworkElement
         DrawStartArrow(dc, ink);
 
         DrawHeader(dc);
-        DrawCompass(dc);
         DrawZoomHint(dc);
         if (_hover >= 0) DrawTip(dc, _hover);
     }
