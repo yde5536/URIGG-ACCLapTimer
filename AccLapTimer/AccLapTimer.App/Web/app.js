@@ -211,7 +211,7 @@ class TrackMap {
     const [fn, fo, ff] = this.headerFonts();
     const lines = { name: d.circuit.name, official: d.circuit.official, facts: facts.join('  ·  ') };
     const w = Math.max(measure(c, lines.name, fn, true), measure(c, lines.official, fo), measure(c, lines.facts, ff));
-    const h = fn * 1.3 + 2 + (lines.official ? fo * 1.35 : 0) + 10 + ff * 1.35;
+    const h = fn * 1.3 + 2 + (lines.official ? fo * 1.35 : 0) + 4 + ff * 1.35;
     return { ...lines, w, h, fn, fo, ff };
   }
   layout(c) {
@@ -382,9 +382,8 @@ class TrackMap {
     text(c, hd.name, 0, 0, hd.fn, C.ink, { bold: true, halo: 4 });
     let y = hd.fn * 1.3 + 2;
     if (hd.official) { text(c, hd.official, 1, y, hd.fo, C.muted, { halo: 4 }); y += hd.fo * 1.35; }
-    y += 6;
-    c.fillStyle = C.blue; c.fillRect(1, y, 22, 2);
-    text(c, hd.facts, 1, y + 6, hd.ff, C.dim, { halo: 4 });
+    y += 4;
+    text(c, hd.facts, 1, y, hd.ff, C.dim, { halo: 4 });
   }
   drawTip(c, i, w, h) {
     const p = this.pts[i], d = this.d, k = this.miniAt(i), dd = d.dom.delta[k];
