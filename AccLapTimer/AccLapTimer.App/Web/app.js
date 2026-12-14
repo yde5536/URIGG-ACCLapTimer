@@ -10,7 +10,6 @@ if (KEY) localStorage.setItem('appKey', KEY);
 else if (localStorage.getItem('appKey')) { KEY = localStorage.getItem('appKey'); }
 const PC = Q.get('pc') === '1';
 const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const IPHONE = /iPhone|iPod/.test(navigator.userAgent);
 const STANDALONE = navigator.standalone === true || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -1079,8 +1078,9 @@ tabs.settings = (() => {
         <div class="tips">· 휴대폰과 이 PC가 같은 와이파이(공유기)에 있어야 합니다.<br>
           · 처음 켤 때 Windows 방화벽 창이 뜨면 "개인 네트워크"에 체크하고 "액세스 허용"을 누르세요. (집 와이파이가 공용 네트워크로 잡혀 있으면 공용도 체크)<br>
           · 대시보드: 좌우로 밀면 주행 화면 ↔ 트랙 화면이 바뀝니다. 화면을 한 번 누르면 꺼지지 않게 유지합니다.<br>
-          · 안드로이드·아이패드: 화면을 한 번 누르면 전체 화면이 됩니다.<br>
-          · 아이폰: Safari 공유 → "홈 화면에 추가"로 열면 주소창 없이 전체 화면으로 볼 수 있습니다.<br>
+          · 안드로이드: 화면을 한 번 누르면 전체 화면이 됩니다.<br>
+          · 아이폰·아이패드: Safari 공유 → "홈 화면에 추가"로 열면 앱처럼 주소창 없이 볼 수 있습니다 (Safari 전체 화면은 쓸어올리면 풀립니다).<br>
+          · 주소가 바뀌지 않게 하려면: Windows 모바일 핫스팟을 켜고 기기를 그 와이파이에 연결하세요. PC 주소가 항상 192.168.137.1입니다.<br>
           · 다른 기기에서는 보기만 할 수 있습니다 (설정 변경·삭제는 이 PC에서만).</div>
       </div>
     </div>
@@ -1195,9 +1195,11 @@ function setupFullscreen() {
     // 첫 터치에서 한 번 전체 화면으로 (브라우저는 사용자 동작이 있어야 전체 화면을 허락한다)
     document.addEventListener('click', e => { if (!e.target.closest('#fsBtn')) goFullscreen(); }, { once: true, capture: true });
   }
-  if (IPHONE && !STANDALONE && !localStorage.getItem('homeHintDone')) {
+  // 아이폰·아이패드: Safari 전체 화면은 쓸어올리면 풀리므로, 홈 화면에 추가해 앱처럼 쓰도록 한 번 안내한다
+  if (IOS && !STANDALONE && !localStorage.getItem('homeHintDone')) {
     const h = $('#hint');
-    h.innerHTML = '<div>주소창 없이 전체 화면으로 보려면: Safari 아래 공유 버튼 → <b>홈 화면에 추가</b> → 홈 화면의 아이콘으로 여세요.</div><button class="btn">닫기</button>';
+    h.innerHTML = '<div>앱처럼 쓰려면: Safari 공유 버튼(□↑) → <b>홈 화면에 추가</b> → 홈 화면의 아이콘으로 여세요. 주소창 없이 열리고 쓸어올려도 풀리지 않습니다.' +
+      '<br><span class="dim">PC 주소가 바뀌면 아이콘을 다시 추가해야 합니다. PC 모바일 핫스팟으로 연결하면 주소가 192.168.137.1로 고정됩니다.</span></div><button class="btn">닫기</button>';
     h.hidden = false;
     $('button', h).onclick = () => { h.hidden = true; localStorage.setItem('homeHintDone', '1'); };
   }
