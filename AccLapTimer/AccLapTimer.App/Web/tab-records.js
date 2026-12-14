@@ -1,0 +1,94 @@
+'use strict';
+// ---------- 전체 기록 ----------
+// 고른 서킷·차량의 전체 기간: 요약 → 기록 추이(날짜별·랩별) → 코너별로 줄일 수 있는 시간 → 트랙 이탈 → 전체 랩(접어 둠)
+tabs.records = (() => {
+  const el = page('records', `
+    <div class="filters"><span class="label">서킷 · 차량</span><select class="wide" id="rCombo"></select>
+      <label class="check"><input type="checkbox" id="rAll"> 무효·피트 랩 포함</label></div>
+    <div class="empty" id="rEmpty" hidden>아직 기록이 없습니다. ACC에서 랩을 완주하면 여기에 쌓입니다.</div>
+    <div id="rBody">
+      <div class="row cols5 gap">
+        <div class="card"><div class="label">개인 최고</div><div class="tile-v purple" id="rBest">—</div></div>
+        <div class="card"><div class="label">평균</div><div class="tile-v" id="rMean">—</div></div>
+        <div class="card"><div class="label">표준편차</div><div class="tile-v" id="rSd">—</div></div>
+        <div class="card"><div class="label">이론 최고 (미니 섹터 25개 합)</div><div class="tile-v" id="rIdeal">—</div></div>
+        <div class="card"><div class="label">정상 랩 / 전체</div><div class="tile-v" id="rCount">—</div></div>
+      </div>
+      <div class="panel gap">
+        <div class="head"><h2>기록 추이</h2><div class="seg" id="rTrendSeg"><button data-v="day" class="on">날짜별</button><button data-v="lap">랩별</button></div></div>
+        <div class="note" id="rTrendNote"></div>
+        <div id="rDayBox">
+          <div style="font-size:12px;margin-top:8px" class="muted"><span class="swatch" style="background:var(--purple)"></span>그날 최고 &nbsp; <span class="swatch" style="background:var(--blue)"></span>그날 빠른 5랩 평균</div>
+          <canvas id="rDays" style="margin-top:8px;height:280px"></canvas>
+          <div id="rDayTable"></div>
+        </div>
+        <div id="rLapBox" hidden><canvas id="trend" style="margin-top:12px"></canvas></div>
+      </div>
+      ${potHtml('rPot', '코너마다 내가 낸 최고 기록을 모으면 가장 빠른 랩보다 줄일 수 있는 시간.')}
+      ${offHtml('rOff')}
+      <div class="panel gap">
+        <div class="head"><h2>전체 랩</h2><button class="btn sm" id="rLapsBtn"></button></div>
+        <div id="rTable" hidden></div><div class="empty" id="rNote" hidden></div>
+      </div>
+    </div>`);
+  const sel = $('#rCombo', el), all = $('#rAll', el);
+  const chart = new TrendChart($('#trend', el)), days = new DayChart($('#rDays', el)), off = new OffMap($('#rOffMap', el));
+  let picked = null, trend = 'day', lapsOpen = false, lapCount = 0;
+  sel.onchange = () => { picked = combos.list[+sel.value]; choose(picked); show2(); };
+  all.onchange = () => show2();
+  const trendNote = { day: '달린 날마다 정상 랩의 최고와 빠른 5랩 평균. 날짜를 누르면 하루 탭에서 그날을 봅니다.', lap: '랩 하나하나를 달린 순서대로. 점선은 세션 경계입니다.' };
+  function setTrend(v) {
+    trend = v;
+    $$('#rTrendSeg button', el).forEach(b => b.classList.toggle('on', b.dataset.v === v));
+    $('#rDayBox', el).hidden = v !== 'day'; $('#rLapBox', el).hidden = v !== 'lap';
+    $('#rTrendNote', el).textContent = trendNote[v];
+  }
+  $$('#rTrendSeg button', el).forEach(b => b.onclick = () => setTrend(b.dataset.v));
+  setTrend('day');
+  function lapsButton() {
+    $('#rLapsBtn', el).textContent = lapsOpen ? '접기' : `펼쳐 보기 (${lapCount}개)`;
+    $('#rTable', el).hidden = !lapsOpen; $('#rNote', el).hidden = !lapsOpen || lapCount <= 300;
+  }
+  $('#rLapsBtn', el).onclick = () => { lapsOpen = !lapsOpen; lapsButton(); };
+
+  async function load() {
+    await loadCombos();
+    const i = chosenIndex();
+    fillSelect(sel, comboItems(), i);
+    picked = combos.list[i] || null;
+    $('#rEmpty', el).hidden = !!picked; $('#rBody', el).hidden = !picked;
+    if (picked) show2();
+  }
+  async function show2() {
+    const me = picked;
+    const d = await api('records', { track: me.track, car: me.car, all: all.checked ? 1 : 0 });
+    if (picked !== me) return;
+    const st = d.stats;
+    $('#rBest', el).textContent = lap(d.bestClean); $('#rMean', el).textContent = lap(st.mean); $('#rSd', el).textContent = sd(st.sd);
+    $('#rIdeal', el).textContent = lap(d.ideal); $('#rCount', el).textContent = `${st.clean} / ${st.count}`;
+    chart.set(d.laps);
+    const MAX = 300, shown = [...d.laps].reverse().slice(0, MAX);
+    putTable($('#rTable', el),
+      [{ t: '날짜·시각' }, { t: '세션' }, { t: '랩' }, { t: '랩타임', r: 1 }, { t: 'S1', r: 1 }, { t: 'S2', r: 1 }, { t: 'S3', r: 1 }, { t: '상태' }],
+      shown.map(l => { const c = lapCells(l, d.bestClean, st.bestSectors); return { cells: [{ v: l.at, cls: 'muted' }, { v: l.session, cls: 'muted' }, c[0], c[1], c[2], c[3], c[4], c[6]] }; }));
+    $('#rNote', el).textContent = `최근 ${MAX}개만 표시합니다 (전체 ${d.laps.length}개).`;
+    lapCount = d.laps.length; lapsButton();
+    // 전체 기간: 성장 기록 · 코너별로 줄일 수 있는 시간 · 트랙 이탈
+    const o = await api('overall', { track: me.track, car: me.car });
+    if (picked !== me) return;
+    days.set(o.days);
+    const rows = [...o.days].reverse();
+    putTable($('#rDayTable', el), [{ t: '날짜' }, { t: '최고', r: 1 }, { t: '전날 대비', r: 1 }, { t: '빠른 5랩 평균', r: 1 }, { t: '정상 랩', r: 1 }],
+      rows.slice(0, 30).map((x, k) => {
+        const prev = rows[k + 1], dd = prev ? x.best - prev.best : null;
+        return { d: x.date, cells: [{ v: x.date, cls: 'muted' }, { v: lap(x.best), cls: 'mono purple' },
+          dd == null ? { v: '—', cls: 'muted' } : { v: delta(dd), cls: 'mono ' + (dd < 0 ? 'green' : dd > 0 ? 'bad' : 'muted') },
+          { v: lap(x.top5), cls: 'mono' }, { v: String(x.laps), cls: 'mono' }] };
+      }),
+      row => tabs.analysis.goDate(me.track, me.car, row.d));
+    potFill(el, 'rPot', o.potential, '주행 기록이 있는 정상 랩이 있어야 계산할 수 있습니다.');
+    offFill(el, 'rOff', off, o.offtrack, (x, pts) => !x ? '' : pts.length
+      ? `랩이 무효가 된 위치 ${pts.length}번${x.since ? ` (${x.since}부터)` : ''}` : '아직 기록된 트랙 이탈이 없습니다 (v0.14.0부터 기록).');
+  }
+  return { el, load, combo: true };
+})();

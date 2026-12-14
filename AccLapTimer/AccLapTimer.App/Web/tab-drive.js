@@ -1,0 +1,123 @@
+'use strict';
+// ---------- 주행 ----------
+tabs.drive = (() => {
+  const el = page('drive', `
+    <div class="row cols4">
+      <div class="card"><div class="label">서킷</div><div class="info-v" id="dTrack">—</div></div>
+      <div class="card"><div class="label">차량</div><div class="info-v" id="dCar">—</div></div>
+      <div class="card"><div class="label">세션</div><div class="info-v" id="dSession">—</div></div>
+      <div class="card"><div class="label">타이어</div><div class="info-v" id="dTyre">—</div></div>
+    </div>
+    <div class="row mid gap">
+      <div class="panel">
+        <div class="head"><h2 id="dLapTitle">현재 랩</h2><span class="chip" id="dValid" hidden>유효 랩</span></div>
+        <div class="time" id="dTime">—</div>
+        <div><span class="delta" id="dDelta"></span> <span class="label" id="dDeltaLabel" hidden>개인 최고 대비 (예상)</span></div>
+        <div class="note" id="dHint" style="font-size:13px"></div>
+        <div class="row cols3" style="margin-top:18px" id="dSectors"></div>
+      </div>
+      <div class="panel">
+        <h2>기록</h2>
+        <div class="label" style="margin-top:16px">이번 세션 최고</div><div class="big-v purple" id="dSessBest">—</div><div class="sub" id="dSessBestSub"></div>
+        <div class="label" style="margin-top:14px">개인 최고</div><div class="big-v" id="dPb">—</div><div class="sub" id="dPbSub"></div>
+        <div class="label" style="margin-top:14px">이번 세션 이론 최고</div><div class="big-v" id="dIdeal">—</div><div class="sub" id="dIdealSub"></div>
+      </div>
+    </div>
+    <div class="panel gap"><h2 id="dLapsTitle">이번 세션 랩</h2><div id="dLaps"></div><div class="empty" id="dLapsEmpty">이번 세션에서 완주한 랩이 아직 없습니다.</div></div>
+    <div class="panel gap" id="dFb" hidden>
+      <div class="head"><h2 id="dFbTitle">방금 랩</h2><span class="fb-sum" id="dFbSum"></span></div>
+      <div id="dFbList"></div>
+    </div>`);
+  const box = $('#dSectors', el);
+  box.innerHTML = [1, 2, 3].map(i => `<div class="inner sector"><div class="label">S${i}</div><div class="t">—</div><div class="s"></div><div class="prog"><i></i></div></div>`).join('');
+  const sectors = $$('.sector', box);
+  let data = null, ctx = null;   // ctx = 지금 보여 주는 서킷·차량·세션
+
+  async function load() {
+    const q = ctx ? { track: ctx.track, car: ctx.car, session: ctx.sessionId ?? '' } : {};
+    try { data = await api('drive', q); } catch { return; }
+    if (!ctx && data.track) ctx = { track: data.track, car: data.car, sessionId: data.sessionId, last: true };
+    $('#dSessBest', el).textContent = lap(data.best);
+    $('#dSessBestSub', el).textContent = data.best != null ? `랩 ${data.bestLap}` : '';
+    $('#dPb', el).textContent = lap(data.pb?.ms);
+    $('#dPbSub', el).textContent = data.pb?.at || '';
+    $('#dIdeal', el).textContent = lap(data.ideal);
+    $('#dIdealSub', el).textContent = data.ideal == null ? '' : data.idealMini ? '미니 섹터 25개 최고의 합' : '섹터별 최고의 합';
+    $('#dLapsTitle', el).textContent = data.lastSession && ctx?.last ? `지난 세션 랩 · ${data.lastSession}` : '이번 세션 랩';
+    putTable($('#dLaps', el), LAP_COLS, data.laps.map(l => ({ cells: lapCells(l, data.best, data.bestSectors) })));
+    $('#dLaps', el).hidden = !data.laps.length;
+    $('#dLapsEmpty', el).hidden = !!data.laps.length;
+    feedback(data.feedback);
+    tick();
+  }
+
+  // 방금 끝난 랩: 개인 최고와 비교해 어느 코너에서 왜 잃었는지 (새 개인 최고면 어디서 줄였는지)
+  function feedback(f) {
+    const box = $('#dFb', el);
+    box.hidden = !f;
+    if (!f) return;
+    $('#dFbTitle', el).textContent = `방금 랩 · 랩 ${f.lap}  ${lap(f.ms)}${f.valid ? '' : '  (무효)'}`;
+    const sum = $('#dFbSum', el);
+    sum.innerHTML = f.newPb
+      ? `<span class="purple b">새 개인 최고</span> <span class="muted">이전 개인 최고 대비</span> <span class="mono b green">${delta(f.diff)}</span>`
+      : `<span class="muted">${f.vs} ${lap(f.refMs)} 대비</span> <span class="mono b ${f.diff <= 0 ? 'green' : 'bad'}">${delta(f.diff)}</span>`;
+    const list = $('#dFbList', el);
+    if (!f.items.length) { list.innerHTML = `<div class="empty">${f.newPb ? '' : '코너에서 크게 잃은 곳이 없습니다. 직선이나 여러 곳에서 조금씩 차이가 났습니다.'}</div>`; return; }
+    list.innerHTML = f.items.map(i => `
+      <div class="fb-item">
+        <div class="fb-c">${i.n}번 코너 <span class="muted">· ${i.left ? '좌' : '우'}</span></div>
+        <div class="fb-t mono b ${f.newPb ? 'green' : 'bad'}">${f.newPb ? '−' : '+'}${(i.ms / 1000).toFixed(3)}</div>
+        <div class="fb-r">${i.reasons.length ? esc(i.reasons.join(' · ')) : '<span class="dim">뚜렷한 원인 없음 (라인 차이일 수 있음)</span>'}</div>
+      </div>`).join('') + `<div class="note">${f.newPb ? '이전 개인 최고보다 많이 줄인 코너입니다. 원인은 이전 최고 랩 쪽에서 본 것입니다.' : '개인 최고 랩보다 많이 잃은 코너와 그 까닭입니다. 자세한 건 비교 탭에서 볼 수 있습니다.'}</div>`;
+  }
+
+  function tick() {
+    const s = live, driving = s.state === 'live' || s.state === 'pause';
+    if (driving && s.track) {
+      if (!ctx || ctx.last || ctx.track !== s.track || ctx.car !== s.car || (s.sessionId != null && ctx.sessionId !== s.sessionId)) {
+        ctx = { track: s.track, car: s.car, sessionId: s.sessionId };
+        load();
+      }
+    }
+    $('#dTrack', el).textContent = driving ? s.trackName : data?.trackName || '—';
+    $('#dCar', el).textContent = driving ? s.car : data?.car || '—';
+    $('#dSession', el).textContent = driving ? s.session : '—';
+    $('#dTyre', el).textContent = driving ? s.tyre : '—';
+    $('#dLapTitle', el).textContent = driving ? `현재 랩 · 랩 ${s.lap}` : '현재 랩';
+    const chip = $('#dValid', el);
+    chip.hidden = !driving; chip.textContent = s.valid ? '유효 랩' : '무효 랩'; chip.classList.toggle('bad', !s.valid);
+    const time = $('#dTime', el);
+    time.textContent = driving ? lap(s.cur) : '—';
+    time.style.color = driving && !s.valid ? C.invalid : '';
+    $('#dHint', el).textContent = ({
+      wait: 'ACC를 켜고 주행을 시작하면 자동으로 기록합니다.', menu: '메뉴에 있습니다. 주행을 시작하면 이어서 기록합니다.',
+      replay: '리플레이는 기록하지 않습니다.', pause: '일시정지 중', off: 'PC 프로그램에 연결할 수 없습니다. PC에서 랩타임 기록기가 켜져 있는지 확인하세요.',
+    })[s.state] || '';
+    const dl = $('#dDelta', el);
+    if (driving && s.delta != null) { dl.textContent = delta(s.delta); dl.style.color = s.delta <= 0 ? C.green : C.invalid; $('#dDeltaLabel', el).hidden = false; }
+    else { dl.textContent = ''; $('#dDeltaLabel', el).hidden = true; }
+    // 섹터 칸: 끝난 섹터는 그 시간, 지금 섹터는 흐르는 시간 + 진행 막대
+    const splits = s.splits || [], best = data?.bestSectors || [];
+    sectors.forEach((b, i) => {
+      const prev = i === 0 ? 0 : (i - 1 < splits.length ? splits[i - 1] : -1);
+      const pbSec = s.pbSectors?.[i] ?? null;
+      let t = '—', sub = '', subColor = C.dim, cls = '', prog = null;
+      if (driving && i < splits.length) {
+        const sec = splits[i] - prev;
+        const sessBest = s.valid && (best[i] == null || sec < best[i]);
+        t = lap(sec); cls = sessBest ? 'best' : '';
+        if (pbSec != null) { sub = delta(sec - pbSec); subColor = sec <= pbSec ? C.green : C.invalid; }
+      } else if (driving && i === splits.length && i === s.sectorIndex && prev >= 0) {
+        const run = Math.max(0, s.cur - prev);
+        t = lap(run); cls = 'run'; sub = '진행 중';
+        if (pbSec != null) prog = Math.min(1, run / pbSec);
+      }
+      b.className = 'inner sector ' + cls;
+      const tt = $('.t', b); tt.textContent = t; tt.style.color = cls === 'run' ? '#CFE3FF' : cls === 'best' ? C.purpleInk : '';
+      const ss = $('.s', b); ss.textContent = sub; ss.style.color = subColor; ss.style.fontFamily = cls === 'run' ? SANS : '';
+      $('.prog', b).style.visibility = prog == null ? 'hidden' : 'visible';
+      $('.prog i', b).style.width = `${(prog || 0) * 100}%`;
+    });
+  }
+  return { el, load, tick };
+})();

@@ -107,19 +107,6 @@ public static class WebData
         });
     }
 
-    /// <summary>세션 탭 목록 (필터용 서킷·차량 목록 포함).</summary>
-    public static string Sessions(LapStore store, string? track, string? car)
-    {
-        var now = DateTime.Now;
-        var combos = store.Combos();
-        return J(new
-        {
-            tracks = combos.Select(c => c.Track).Distinct().OrderBy(Format.Track).Select(t => new { value = t, text = Format.Track(t) }),
-            cars = combos.Select(c => c.Car).Distinct().Order().Select(c => new { value = c, text = c }),
-            sessions = store.Sessions(track, car).Select(s => Session(s, now)),
-        });
-    }
-
     private static object Session(SessionRow s, DateTime now) => new
     {
         id = s.Id, started = s.StartedAt.ToString("yyyy-MM-dd HH:mm"), when = Format.When(s.StartedAt, now),
@@ -127,27 +114,6 @@ public static class WebData
         track = s.Track, trackName = Format.Track(s.Track), car = s.Car, laps = s.Laps, valid = s.ValidLaps,
         best = s.BestMs, mean = s.MeanMs is double m ? (int?)Math.Round(m) : null,
     };
-
-    /// <summary>세션 하나의 랩과 통계.</summary>
-    public static string SessionDetail(LapStore store, long id)
-    {
-        var now = DateTime.Now;
-        var laps = store.SessionLaps(id);
-        var st = Core.Stats.Summarize(laps);
-        // 코너별 꾸준함: 주행 기록이 있는 정상 랩 3개 이상일 때, 그중 가장 빠른 랩으로 코너를 찾는다
-        var traced = laps.Where(l => l.IsClean && l.HasTrace).OrderBy(l => l.LapTimeMs)
-            .Select(l => store.LoadTrace(l.Id)).OfType<LapTrace>().ToList();
-        var spread = traced.Count >= 3 ? Coach.Consistency(traced, traced[0]) : [];
-        return J(new
-        {
-            stats = Stats(st), laps = laps.Select(l => Lap(l, now)), spreadLaps = traced.Count,
-            spread = spread.Select(c => new
-            {
-                n = c.Corner, left = c.Left, laps = c.Laps, best = R(c.BestMs, 0), mean = R(c.MeanMs, 0), sd = R(c.SdMs, 0),
-                brakeSd = c.BrakeSdM is double b ? R(b, 1) : (double?)null, minSd = R(c.MinSpeedSd, 1),
-            }),
-        });
-    }
 
     /// <summary>비교 탭의 고를 거리: 주행 기록이 있는 랩(최근 순)과 그 랩들이 있는 세션.</summary>
     public static string CompareList(LapStore store, string track, string car)
@@ -219,10 +185,17 @@ public static class WebData
     /// 전체 기록 탭의 전체 기간 통계 (서킷·차량 하나):
     /// days = 날짜별 최고와 빠른 5랩 평균 (정상 랩), potential = 이론 최고까지, offtrack = 트랙 이탈 위치.
     /// </summary>
+    private static readonly object OverallLock = new();
+    private static (string Key, string Json)? _overall;
+
     public static string Overall(LapStore store, string track, string car)
     {
         var now = DateTime.Now;
         var laps = store.Laps(track, car, includeInvalid: true);
+        var offs = store.OffTracks(track, car);
+        // 랩이 늘거나 지워지면 다시 계산 ("오늘"·"어제" 표시가 바뀌도록 날짜도 넣는다)
+        string key = $"{store.Path}|{track}|{car}|{laps.Count}|{(laps.Count > 0 ? laps.Max(l => l.Id) : 0)}|{offs.Count}|{now:yyyy-MM-dd}";
+        lock (OverallLock) if (_overall is { } c && c.Key == key) return c.Json;
         var clean = laps.Where(l => l.IsClean).ToList();
         var days = clean.GroupBy(l => l.RecordedAt.Date).OrderBy(g => g.Key).Select(g =>
         {
@@ -231,12 +204,14 @@ public static class WebData
         }).ToList();
         var traced = Traced(store, track, car);
         (LapRow, LapTrace)? map = traced.Count > 0 ? traced.MinBy(x => x.Row.LapTimeMs) : null;
-        return J(new
+        var json = J(new
         {
             days, potential = PotentialJson(traced, now),
-            offtrack = OffJson(map, store.OffTracks(track, car), laps.Count(l => !l.IsValid), track, now),
+            offtrack = OffJson(map, offs, laps.Count(l => !l.IsValid), track, now),
             cleanLaps = clean.Count,
         });
+        lock (OverallLock) _overall = (key, json);
+        return json;
     }
 
     /// <summary>
@@ -267,12 +242,19 @@ public static class WebData
             prev = new { date = pd.ToString("yyyy-MM-dd"), best = pt[0], top5 = (int)Math.Round(pt.Take(5).Average()), topN = Math.Min(5, pt.Count) };
         }
 
-        var traced = Traced(store, track, car);
-        var dayTraced = traced.Where(x => x.Row.RecordedAt.Date == pick).ToList();
+        // 주행 기록은 그날 랩만 읽는다 (랩이 많이 쌓여도 날짜 하나 보는 데 오래 걸리지 않게)
+        var tracedRows = store.LapsWithTrace(track, car).Where(l => l.IsClean).ToList();
+        var dayTraced = tracedRows.Where(l => l.RecordedAt.Date == pick)
+            .Select(l => (Row: l, Trace: store.LoadTrace(l.Id))).Where(x => x.Trace != null).Select(x => (x.Row, Trace: x.Trace!)).ToList();
         var spread = dayTraced.Count >= 3
             ? Coach.Consistency(dayTraced.OrderBy(x => x.Row.LapTimeMs).Select(x => x.Trace).ToList(), dayTraced.MinBy(x => x.Row.LapTimeMs).Trace) : [];
         // 지도 모양은 그날 가장 빠른 랩, 그날 주행 기록이 없으면 전체 가장 빠른 랩
-        (LapRow, LapTrace)? map = dayTraced.Count > 0 ? dayTraced.MinBy(x => x.Row.LapTimeMs) : traced.Count > 0 ? traced.MinBy(x => x.Row.LapTimeMs) : null;
+        (LapRow, LapTrace)? map = dayTraced.Count > 0 ? dayTraced.MinBy(x => x.Row.LapTimeMs) : null;
+        if (map == null && tracedRows.Count > 0)
+        {
+            var b = tracedRows.MinBy(l => l.LapTimeMs)!;
+            if (store.LoadTrace(b.Id) is LapTrace bt) map = (b, bt);
+        }
         var offs = store.OffTracks(track, car).Where(o => o.At.Date == pick).ToList();
         return J(new
         {

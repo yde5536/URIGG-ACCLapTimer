@@ -3,7 +3,7 @@
 namespace AccLapTimer.Tests;
 
 /// <summary>미니 섹터 이론 최고 · 코너별 비교 · 위젯 실시간 델타.</summary>
-public class AnalysisV06Tests : IDisposable
+public class CornerAndIdealTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "acc-v06-tests-" + Guid.NewGuid().ToString("N"));
 

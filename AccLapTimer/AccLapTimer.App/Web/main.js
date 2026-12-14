@@ -1,0 +1,90 @@
+'use strict';
+// ---------- 실시간 ----------
+function setStatus() {
+  const [t, dot, bg, border] = ({
+    live: ['ACC 연결됨 · 주행 중', '#3FB97A', '#142019', '#2E3A33'],
+    pause: ['ACC 연결됨 · 일시정지', '#E0B84C', '#1F1C13', '#3A3527'],
+    menu: ['ACC 연결됨 · 메뉴에서 대기 중', '#4C9AFF', '#141B24', '#2A3442'],
+    replay: ['ACC 연결됨 · 리플레이', '#4C9AFF', '#141B24', '#2A3442'],
+    off: ['PC 연결 끊김', '#F0A6A6', '#241A1B', '#4A2F33'],
+  })[live.state] || ['ACC 대기 중', '#8A9099', '#1B1F24', '#333941'];
+  const p = $('#status');
+  $('span', p).textContent = t; $('i', p).style.background = dot; p.style.background = bg; p.style.borderColor = border; p.title = t;
+  $('#widgetBtn').classList.toggle('on', !!live.widget);
+}
+let lastState = null;
+// 주행을 시작하면 (서킷·차량이 바뀌면) 모든 탭의 서킷·차량 선택을 그쪽으로
+let liveCombo = '';
+function followLive() {
+  if (!(live.state === 'live' || live.state === 'pause') || !live.track || !live.car) return;
+  const k = live.track + '|' + live.car;
+  if (k === liveCombo) return;
+  liveCombo = k;
+  if (choose({ track: live.track, car: live.car }) && tabs[current]?.combo) tabs[current].load();
+}
+function onLive() {
+  followLive();
+  if (live.state !== lastState) { lastState = live.state; setStatus(); }
+  $('#widgetBtn').classList.toggle('on', !!live.widget);
+  if (current === 'drive') tabs.drive.tick();
+  if (current === 'settings') tabs.settings.tick();
+}
+function connect() {
+  const es = new EventSource(`/api/live?k=${encodeURIComponent(KEY)}`);
+  es.onmessage = e => { live = JSON.parse(e.data); onLive(); };
+  es.addEventListener('changed', () => markStale());
+  es.onopen = () => { if (lastState === 'off') markStale(); };
+  es.onerror = () => {
+    if (live.state !== 'off') { live = { state: 'off' }; onLive(); }
+    if (es.readyState === EventSource.CLOSED) setTimeout(connect, 3000);
+  };
+}
+
+// ---------- 전체 화면 (태블릿·휴대폰) ----------
+function canFullscreen() { const d = document.documentElement; return !PC && !STANDALONE && !!(d.requestFullscreen || d.webkitRequestFullscreen); }
+function goFullscreen() {
+  const d = document.documentElement;
+  if (document.fullscreenElement || document.webkitFullscreenElement) return;
+  try { (d.requestFullscreen ? d.requestFullscreen({ navigationUI: 'hide' }) : d.webkitRequestFullscreen())?.catch?.(() => { }); } catch { }
+}
+function setupFullscreen() {
+  const isFs = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  // 전체 화면이 아닐 때만 다시 켜는 버튼을 보여 준다 (실수로 빠져나왔을 때)
+  const fsBtn = $('#fsBtn');
+  const mark = () => {
+    fsBtn.hidden = !canFullscreen() || isFs();
+    if (IOS) document.body.classList.toggle('fs-ios', isFs());
+  };
+  fsBtn.onclick = goFullscreen;
+  document.addEventListener('fullscreenchange', mark);
+  document.addEventListener('webkitfullscreenchange', mark);
+  mark();
+  if (canFullscreen() && matchMedia('(pointer: coarse)').matches) {
+    // 첫 터치에서 한 번 전체 화면으로 (브라우저는 사용자 동작이 있어야 전체 화면을 허락한다)
+    document.addEventListener('click', e => { if (!e.target.closest('#fsBtn')) goFullscreen(); }, { once: true, capture: true });
+  }
+  // 아이폰·아이패드: Safari 전체 화면은 쓸어올리면 풀리므로, 홈 화면에 추가해 앱처럼 쓰도록 한 번 안내한다
+  if (IOS && !STANDALONE && !localStorage.getItem('homeHintDone')) {
+    const h = $('#hint');
+    h.innerHTML = '<div>앱처럼 쓰려면: Safari 공유 버튼(□↑) → <b>홈 화면에 추가</b> → 홈 화면의 아이콘으로 여세요. 주소창 없이 열리고 쓸어올려도 풀리지 않습니다.' +
+      '<br><span class="dim">PC 주소가 바뀌면 아이콘을 다시 추가해야 합니다. PC 모바일 핫스팟으로 연결하면 주소가 192.168.137.1로 고정됩니다.</span></div><button class="btn">닫기</button>';
+    h.hidden = false;
+    $('button', h).onclick = () => { h.hidden = true; localStorage.setItem('homeHintDone', '1'); };
+  }
+}
+
+// ---------- 시작 ----------
+for (const b of $$('#tabs button')) b.onclick = () => show(b.dataset.tab);
+$('#gearBtn').onclick = () => show('settings');
+const wb = $('#widgetBtn');
+wb.hidden = !PC;
+wb.onclick = async () => { await set('widget', !live.widget); };
+if (!KEY) main.innerHTML = '<div class="page"><div class="panel">접속 키가 없습니다. PC의 랩타임 기록기 설정에 있는 주소나 QR 코드로 접속하세요.</div></div>';
+else {
+  setStatus();
+  connect();
+  const names = ['drive', 'analysis', 'records', 'compare', 'settings'];
+  const first = Q.get('tab') || (!PC && localStorage.getItem('appTab'));
+  show(names.includes(first) ? first : 'drive');
+  setupFullscreen();
+}

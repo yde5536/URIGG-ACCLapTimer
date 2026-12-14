@@ -1,0 +1,115 @@
+'use strict';
+// ---------- 하루 ----------
+tabs.analysis = (() => {
+  const el = page('analysis', `
+    <div class="adate"><span id="aDate"></span><span class="adate-note" id="aNoToday" hidden>오늘은 아직 기록 없음</span></div>
+    <div class="filters"><span class="label">서킷 · 차량</span><select class="wide" id="aCombo"></select></div>
+    <div class="empty" id="aEmpty" hidden>아직 기록이 없습니다. ACC에서 랩을 완주하면 여기에 쌓입니다.</div>
+    <div id="aBody">
+      <div class="row daytop gap">
+        <div class="panel">
+          <div class="cal-quick"><button class="btn sm" id="aToday">오늘</button><button class="btn sm" id="aYday">어제</button>
+            <span class="sp"></span><button class="btn sm" id="aPrevRun" title="지난번 달린 날">◀ 지난번</button><button class="btn sm" id="aNextRun" title="다음 달린 날">다음 ▶</button></div>
+          <div class="cal" id="aCal"></div>
+        </div>
+        <div class="panel">
+          <h2 id="aDayTitle"></h2>
+          <div class="row cols2 gap" id="aTiles"></div>
+          <div class="note" id="aPrevNote" style="margin-top:12px"></div>
+        </div>
+      </div>
+      <div class="panel gap">
+        <h2>이날 랩</h2>
+        <div id="aDayHas"><canvas id="aTrend" style="margin-top:12px;height:220px"></canvas><div id="aSess"></div></div>
+        <div class="empty" id="aDayEmpty" hidden>이날은 달린 랩이 없습니다.</div>
+      </div>
+      ${potHtml('aPot', '이날 랩들로: 코너마다 이날 최고 기록을 모으면 이날 가장 빠른 랩보다 줄일 수 있는 시간.')}
+      <div class="panel gap">
+        <h2>코너별 꾸준함</h2>
+        <div class="note" id="aSpreadNote"></div>
+        <div id="aSpread"></div>
+      </div>
+      ${offHtml('aOff')}
+    </div>`);
+  const sel = $('#aCombo', el), off = new OffMap($('#aOffMap', el)), trendChart = new TrendChart($('#aTrend', el));
+  trendChart.timeLabels = true; trendChart.bestLabel = '이날 최고';
+  // 세션마다: 비교하기 · 삭제 (삭제는 PC에서만)
+  $('#aSess', el).addEventListener('click', async e => {
+    const b = e.target.closest('button[data-sid]'); if (!b) return;
+    const id = +b.dataset.sid;
+    if (b.dataset.act === 'cmp') { tabs.compare.preselect({ id, track: picked.track, car: picked.car }); show('compare'); return; }
+    if (!confirm(`${b.dataset.title} 세션과 랩 ${b.dataset.n}개를 지울까요?\n지운 기록은 되돌릴 수 없습니다.`)) return;
+    await act('deleteSession', { id });
+  });
+  const cal = new Calendar($('#aCal', el), d => { date = d; show2(); });
+  let picked = null, date = '', runDays = [];   // date: '' = 기본 (오늘, 오늘 기록이 없으면 마지막으로 달린 날)
+  sel.onchange = () => { picked = combos.list[+sel.value]; choose(picked); show2(); };
+  $('#aToday', el).onclick = () => { date = ymd(new Date()); show2(); };
+  $('#aYday', el).onclick = () => { const y = new Date(); y.setDate(y.getDate() - 1); date = ymd(y); show2(); };
+  $('#aPrevRun', el).onclick = () => { const x = runDays.filter(d => d < cur).pop(); if (x) { date = x; show2(); } };
+  $('#aNextRun', el).onclick = () => { const x = runDays.find(d => d > cur); if (x) { date = x; show2(); } };
+  let cur = '';
+  async function load() {
+    await loadCombos();
+    const i = chosenIndex();
+    fillSelect(sel, comboItems(), i);
+    picked = combos.list[i] || null;
+    $('#aEmpty', el).hidden = !!picked; $('#aBody', el).hidden = !picked;
+    if (picked) show2();
+  }
+  // 다른 탭(전체 기록의 성장 기록 표)에서 날짜를 눌러 들어올 때
+  function goDate(track, car, d) { choose({ track, car }); date = d; tabs.analysis.stale = true; show('analysis'); }
+  async function show2() {
+    const d = await api('day', { track: picked.track, car: picked.car, date });
+    const t = d.day, td = dayOf(t.date);
+    cur = t.date; runDays = d.dates.filter(x => x.laps > 0).map(x => x.date);
+    $('#aDate', el).innerHTML = `${td.getFullYear()}년 ${td.getMonth() + 1}월 ${td.getDate()}일 <span class="wd">${WD[td.getDay()]}요일</span>`;
+    $('#aNoToday', el).hidden = !d.noToday;
+    cal.set(d.dates, t.date);
+    $('#aPrevRun', el).disabled = !runDays.some(x => x < cur); $('#aNextRun', el).disabled = !runDays.some(x => x > cur);
+    const w = t.today ? '오늘' : '이날', pv = d.prev;
+    $('#aDayTitle', el).textContent = t.today ? '오늘 기록' : `${td.getMonth() + 1}월 ${td.getDate()}일 기록`;
+    const vs = (v, p) => v == null || p == null ? '' : `<div class="sub">지난번 대비 <span class="mono b ${v < p ? 'green' : v > p ? 'bad' : ''}">${delta(v - p)}</span></div>`;
+    $('#aTiles', el).innerHTML = `
+      <div class="card"><div class="label">${w} 달린 랩</div><div class="tile-v mono">${t.all}</div><div class="sub">무효 랩 포함 · 아웃·인 랩 제외</div></div>
+      <div class="card"><div class="label">${w} 정상 랩</div><div class="tile-v mono green">${t.clean}</div></div>
+      <div class="card"><div class="label">${w} 최고</div><div class="tile-v mono purple">${lap(t.best)}</div>${vs(t.best, pv?.best)}</div>
+      <div class="card"><div class="label">빠른 ${t.topN || 5}랩 평균</div><div class="tile-v mono">${lap(t.top5)}</div>${vs(t.top5, pv?.top5)}</div>`;
+    if (pv) { const q = dayOf(pv.date); $('#aPrevNote', el).textContent = `지난번에 달린 날 ${q.getMonth() + 1}월 ${q.getDate()}일 (${WD[q.getDay()]}): 최고 ${lap(pv.best)} · 빠른 ${pv.topN}랩 평균 ${lap(pv.top5)}`; }
+    else $('#aPrevNote', el).textContent = '이전에 달린 날이 없습니다.';
+    // 이날 랩: 그래프 + 세션별로 묶은 표
+    const has = t.laps.length > 0;
+    $('#aDayHas', el).hidden = !has; $('#aDayEmpty', el).hidden = has;
+    trendChart.set(t.laps);
+    const bs = [0, 1, 2].map(i => { const v = t.laps.filter(l => l.valid && l.s[i] != null).map(l => l.s[i]); return v.length ? Math.min(...v) : null; });
+    const groups = [];
+    for (const l of t.laps) { const g = groups.at(-1); if (g && g.id === l.sessionId) g.laps.push(l); else groups.push({ id: l.sessionId, laps: [l] }); }
+    const box = $('#aSess', el);
+    box.innerHTML = groups.map((g, k) => {
+      const f = g.laps[0], clean = g.laps.filter(l => l.clean), best = clean.length ? Math.min(...clean.map(l => l.ms)) : null;
+      const title = `${hm(f.at)} ${f.session}`;
+      const btns = g.id == null ? '' : `<div class="btns"><button class="btn sm" data-act="cmp" data-sid="${g.id}">이 세션 랩 비교</button>` +
+        (PC ? `<button class="btn sm danger" data-act="del" data-sid="${g.id}" data-n="${g.laps.length}" data-title="${esc(title)}">세션 삭제</button>` : '') + '</div>';
+      return `<div class="sess"><div class="sess-head"><div><b>${esc(title)}</b> <span class="muted">· 랩 ${g.laps.length} · 정상 ${clean.length}${best != null ? ` · 최고 <span class="mono purple">${lap(best)}</span>` : ''}</span></div>${btns}</div><div class="sess-tbl" data-k="${k}"></div></div>`;
+    }).join('');
+    groups.forEach((g, k) => putTable($(`.sess-tbl[data-k="${k}"]`, box), [{ t: '시각' }, ...LAP_COLS],
+      g.laps.map(l => ({ cells: [{ v: l.at.slice(11), cls: 'muted' }, ...lapCells(l, t.best, bs)] }))));
+    potFill(el, 'aPot', d.potential, '이날 주행 기록이 있는 정상 랩이 없습니다.');
+    // 코너별 꾸준함: 흔들림(±)이 큰 코너부터
+    const rows = [...(d.spread || [])].sort((x, y) => y.sd - x.sd), worst = rows.slice(0, 3).map(r => r.n);
+    $('#aSpreadNote', el).textContent = d.spreadLaps >= 3
+      ? `이날 정상 랩 ${d.spreadLaps}개로, 코너마다 걸린 시간이 랩마다 얼마나 흔들렸는지. 흔들림이 큰 코너가 실수가 잦은 곳입니다.`
+      : '이날 주행 기록이 있는 정상 랩이 3개 이상이어야 볼 수 있습니다.';
+    putTable($('#aSpread', el), [{ t: '코너' }, { t: '흔들림 (±)', r: 1 }, { t: '평균 − 최고', r: 1 }, { t: '브레이크 시점 흔들림', r: 1 }, { t: '최저 속도 흔들림', r: 1 }],
+      rows.map(r => ({ cells: [
+        { v: `${r.n}번 코너 · ${r.left ? '좌' : '우'}`, cls: worst.includes(r.n) ? 'b' : 'muted' },
+        { v: `±${(r.sd / 1000).toFixed(3)}`, cls: 'mono ' + (worst.includes(r.n) ? 'b orange' : '') },
+        { v: `${((r.mean - r.best) / 1000).toFixed(3)}`, cls: 'mono' },
+        { v: r.brakeSd == null ? '—' : `±${Math.round(r.brakeSd)} m`, cls: 'mono' },
+        { v: `±${r.minSd.toFixed(1)} km/h`, cls: 'mono' },
+      ] })));
+    $('#aSpread', el).hidden = !rows.length;
+    offFill(el, 'aOff', off, d.offtrack, (o, pts) => !o ? '' : pts.length ? `이날 랩이 무효가 된 위치 ${pts.length}번` : '이날 기록된 트랙 이탈이 없습니다.');
+  }
+  return { el, load, goDate, combo: true };
+})();

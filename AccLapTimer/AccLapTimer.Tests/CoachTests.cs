@@ -15,7 +15,7 @@ public class CoachTests : IDisposable
         try { Directory.Delete(_dir, true); } catch (IOException) { }
     }
 
-    private static LapTrace Rect(float kmh, double brakeM) => AnalysisV06Tests.Rect(kmh, brakeM);
+    private static LapTrace Rect(float kmh, double brakeM) => CornerAndIdealTests.Rect(kmh, brakeM);
 
     [Fact]
     public void WhereLost_ExplainsEarlyBrakeAndLowCornerSpeed()
@@ -145,8 +145,7 @@ public class CoachTests : IDisposable
         Assert.Equal("B", cmp.RootElement.GetProperty("summary").GetProperty("slow").GetString());
         Assert.Equal(3, cmp.RootElement.GetProperty("summary").GetProperty("items").GetArrayLength());
 
-        // 세션 탭: 정상 랩 주행 기록이 2개뿐이라 꾸준함은 비어 있다
-        using var ses = JsonDocument.Parse(WebData.SessionDetail(store, sid));
-        Assert.Equal(0, ses.RootElement.GetProperty("spread").GetArrayLength());
+        // 하루 탭 코너별 꾸준함: 정상 랩 주행 기록이 2개뿐이라 비어 있다
+        Assert.Equal(0, dr.GetProperty("spread").GetArrayLength());
     }
 }

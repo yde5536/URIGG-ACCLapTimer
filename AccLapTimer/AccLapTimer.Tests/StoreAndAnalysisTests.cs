@@ -60,8 +60,8 @@ public class StoreAndAnalysisTests : IDisposable
         using var rec = System.Text.Json.JsonDocument.Parse(WebData.Records(store, "monza", "ferrari_296_gt3", false));
         Assert.Equal(2, rec.RootElement.GetProperty("laps").GetArrayLength());     // 무효 랩은 빼고
 
-        using var ses = System.Text.Json.JsonDocument.Parse(WebData.Sessions(store, null, null));
-        Assert.Equal("Monza", ses.RootElement.GetProperty("sessions")[0].GetProperty("trackName").GetString());
+        using var list0 = System.Text.Json.JsonDocument.Parse(WebData.CompareList(store, "monza", "ferrari_296_gt3"));
+        Assert.Equal("Monza", list0.RootElement.GetProperty("sessions")[0].GetProperty("trackName").GetString());
 
         using var list = System.Text.Json.JsonDocument.Parse(WebData.CompareList(store, "monza", "ferrari_296_gt3"));
         Assert.Equal(2, list.RootElement.GetProperty("laps").GetArrayLength());

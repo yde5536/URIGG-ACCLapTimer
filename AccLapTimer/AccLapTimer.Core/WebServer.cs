@@ -185,7 +185,8 @@ public sealed class WebServer : IDisposable
             // 접속 키: 화면과 값은 키가 맞아야 보여 준다 (인터넷에 바로 연결된 PC에서도 아무나 보지 못하게)
             bool keyOk = Key.Length == 0 || req.Q("k") == Key;
             // 기록이 들어 있지 않은 파일(그림·스타일·스크립트)은 키 없이도 준다: 페이지가 키를 주소에 붙이지 않고 불러오므로
-            bool open = path is "/nosleep.mp4" or "/app/manifest.json" or "/app/app.css" or "/app/app.js" || path.StartsWith("/app/icon");
+            bool open = path is "/nosleep.mp4" or "/app/manifest.json" || path.StartsWith("/app/icon")
+                || (path.StartsWith("/app/") && (path.EndsWith(".js") || path.EndsWith(".css")));
             if (!keyOk && !open)
             {
                 await Respond(stream, WebResponse.Text(403, "접속 키가 맞지 않습니다. 랩타임 기록기 설정의 주소나 QR 코드로 접속하세요."), token);

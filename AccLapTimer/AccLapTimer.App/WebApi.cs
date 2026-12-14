@@ -52,8 +52,6 @@ public sealed class WebApi(AppServices svc, MainWindow win)
             "/api/combos" => WebData.Combos(store),
             "/api/drive" => WebData.Drive(store, r.Q("track"), r.Q("car"), long.TryParse(r.Q("session"), out var sid) ? sid : null),
             "/api/records" => WebData.Records(store, r.Q("track"), r.Q("car"), r.Q("all") == "1"),
-            "/api/sessions" => WebData.Sessions(store, NullIfEmpty(r.Q("track")), NullIfEmpty(r.Q("car"))),
-            "/api/session" => WebData.SessionDetail(store, Id("id")),
             "/api/comparelist" => WebData.CompareList(store, r.Q("track"), r.Q("car")),
             "/api/compare" => WebData.Compare(store, Id("a"), Id("b")),
             "/api/overall" => WebData.Overall(store, r.Q("track"), r.Q("car")),
@@ -63,7 +61,6 @@ public sealed class WebApi(AppServices svc, MainWindow win)
         };
     }
 
-    private static string? NullIfEmpty(string s) => s.Length == 0 ? null : s;
 
     // ---- 설정 ----
 
