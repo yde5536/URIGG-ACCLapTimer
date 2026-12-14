@@ -223,18 +223,20 @@ class TrackMap {
     // 위에서 내려다본 모양: 게임 좌표의 x와 z를 둘 다 뒤집는다 (게임은 왼손 좌표계)
     const ox = P + (w - (maxX - minX) * s) / 2 + maxX * s, oy = P + (h - (maxZ - minZ) * s) / 2 + maxZ * s;
     this.pts = a.x.map((x, i) => [ox - x * s, oy - a.z[i] * s]);
+    this.tf = { ox, oy, s, shift: 0 };
     // 머리글과 겹치면 길을 오른쪽으로 민다 (오른쪽 여백이 허락하는 만큼)
     const hd = this.header(c);
     if (hd) {
       const left = Math.min(...this.pts.map(p => p[0])), right = Math.max(...this.pts.map(p => p[0]));
       if (this.pts.some(p => p[1] < hd.h + 10 && p[0] < hd.w + 24)) {
         const shift = Math.min(hd.w + 24 - left, W - P - right);
-        if (shift > 0) for (const p of this.pts) p[0] += shift;
+        if (shift > 0) { for (const p of this.pts) p[0] += shift; this.tf.shift = shift; }
       }
     }
     if (this.zoom !== 1 || this.off[0] || this.off[1])
       this.pts = this.pts.map(p => [p[0] * this.zoom + this.off[0], p[1] * this.zoom + this.off[1]]);
   }
+  place(x, z) { const t = this.tf; return [(t.ox - x * t.s + t.shift) * this.zoom + this.off[0], (t.oy - z * t.s) * this.zoom + this.off[1]]; }
   poly(c, from, to) { c.beginPath(); c.moveTo(...this.pts[from]); for (let i = from + 1; i <= to; i++) c.lineTo(...this.pts[i]); }
   across(i) {
     const n = this.pts.length; i = Math.max(0, Math.min(n - 1, i));
@@ -1270,35 +1272,56 @@ class DayChart {
 }
 
 // ---------- 트랙 이탈 지도 ----------
-// 가장 빠른 랩의 선 위에, 랩이 무효가 된 위치를 빨간 점으로 찍는다.
-class OffMap {
-  constructor(cv) { this.cv = cv; this.d = null; watchSize(cv, () => this.draw()); }
-  set(d) { this.d = d; this.draw(); }
+// 비교 탭 지도(서킷 이름·코너 번호·섹터·확대)를 그대로 쓰고, 길은 회색, 랩이 무효가 된 위치는 빨간 점.
+class OffMap extends TrackMap {
   draw() {
-    const { c, w, h } = prep(this.cv), d = this.d;
-    if (!d || !d.x?.length) { text(c, '주행 기록이 있는 정상 랩이 있어야 지도를 그릴 수 있습니다.', w / 2, h / 2 - 8, 13, C.dim, { align: 'center' }); return; }
-    const xs = d.x.concat(d.points.map(p => p.x)), zs = d.z.concat(d.points.map(p => p.z));
-    const minX = Math.min(...xs), maxX = Math.max(...xs), minZ = Math.min(...zs), maxZ = Math.max(...zs);
-    const P = w < 560 ? 20 : 34, s = Math.min((w - P * 2) / Math.max(1, maxX - minX), (h - P * 2) / Math.max(1, maxZ - minZ));
-    // 비교 탭 지도와 같은 방향: 게임 좌표 x·z를 둘 다 뒤집는다
-    const ox = P + (w - P * 2 - (maxX - minX) * s) / 2 + maxX * s, oy = P + (h - P * 2 - (maxZ - minZ) * s) / 2 + maxZ * s;
-    const pt = (x, z) => [ox - x * s, oy - z * s];
+    const { c, w, h } = prep(this.cv);
+    if (!this.d || !this.hasShape()) {
+      text(c, '주행 기록이 있는 정상 랩이 있어야 지도를 그릴 수 있습니다.', w / 2, h / 2 - 8, 13, C.dim, { align: 'center' });
+      this.pts = []; return;
+    }
+    this.layout(c);
+    const d = this.d, n = this.pts.length;
     c.lineJoin = 'round'; c.lineCap = 'round';
-    c.strokeStyle = C.line; c.lineWidth = 12; c.beginPath();
-    d.x.forEach((x, i) => { const p = pt(x, d.z[i]); i ? c.lineTo(...p) : c.moveTo(...p); }); c.closePath(); c.stroke();
-    c.strokeStyle = '#3A4048'; c.lineWidth = 5; c.stroke();
-    // 코너 번호: 트랙 가운데에서 바깥쪽으로 조금 비켜 둔다
-    const cx = d.x.reduce((a, v) => a + v, 0) / d.x.length, cz = d.z.reduce((a, v) => a + v, 0) / d.z.length, [mx, my] = pt(cx, cz);
-    c.textBaseline = 'middle';
-    for (const k of d.corners) {
-      const [x, y] = pt(k.x, k.z), vx = x - mx, vy = y - my, L = Math.hypot(vx, vy) || 1;
-      text(c, String(k.n), x + vx / L * 18, y + vy / L * 18 + 1, 12, C.muted, { bold: true, align: 'center', halo: 3.5 });
+    c.strokeStyle = C.line; c.lineWidth = 12; this.poly(c, 0, n - 1); c.stroke();
+    c.strokeStyle = '#3A4048'; c.lineWidth = 6; c.stroke();
+    d.sectorIdx.forEach((si, i) => {
+      const { p, n: nn } = this.across(si);
+      this.bar(c, p, nn[0] * 11, nn[1] * 11, C.muted);
+      text(c, `S${i + 2}`, p[0] + nn[0] * 22, p[1] + nn[1] * 22 - 7, 11, C.muted, { align: 'center' });
+    });
+    this.drawCorners(c);
+    const { p: p0, n: n0 } = this.across(0);
+    this.bar(c, p0, n0[0] * 13, n0[1] * 13, C.ink);
+    this.drawArrow(c);
+    for (const q of d.points) {
+      const [x, y] = this.place(q.x, q.z);
+      c.fillStyle = '#EF4444DD'; c.strokeStyle = C.panel; c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, 5.5, 0, Math.PI * 2); c.fill(); c.stroke();
     }
-    c.textBaseline = 'top';
-    for (const p of d.points) {
-      const [x, y] = pt(p.x, p.z);
-      c.fillStyle = '#EF4444CC'; c.strokeStyle = C.panel; c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, 5.5, 0, Math.PI * 2); c.fill(); c.stroke();
-    }
+    this.drawFlash(c);
+    this.drawHeader(c);
+    const touch = matchMedia('(pointer: coarse)').matches;
+    const hint = (this.zoom > 1 ? `×${this.zoom.toFixed(1)}   ·   ` : '') + (touch ? '＋ − 버튼: 확대 · 끌기: 이동 · 두 번 탭: 원래 크기' : '오른쪽 위 ＋ − 버튼: 확대 · 끌기: 이동 · 두 번 클릭: 원래 크기');
+    text(c, hint, w - 2, h - 16, 11, C.dim, { align: 'right' });
+    ['+', '−', '↺'].forEach((g, i) => {
+      const [x, y, bw, bh] = this.btnRect(i);
+      const off = (i === 0 && this.zoom >= 10 - 1e-6) || (i !== 0 && this.zoom <= 1);
+      roundRect(c, x, y, bw, bh, 6, C.inner, C.input);
+      c.textBaseline = 'middle';
+      text(c, g, x + bw / 2, y + bh / 2 + 1, i === 2 ? 15 : 18, off ? C.dim : C.ink, { bold: true, align: 'center' });
+      c.textBaseline = 'top';
+    });
+    if (this.hover >= 0 && this.hover < n) this.drawTip(c, this.hover, w, h);
+  }
+  drawTip(c, i, w, h) {
+    const p = this.pts[i], corner = this.cornerAt(i);
+    c.fillStyle = C.ink; c.strokeStyle = C.panel; c.lineWidth = 2; c.beginPath(); c.arc(p[0], p[1], 5, 0, Math.PI * 2); c.fill(); c.stroke();
+    const cnt = corner ? this.d.points.filter(q => q.n === corner.n).length : 0;
+    tipBox(c, [
+      { s: corner ? `코너 ${corner.n} · ${corner.left ? '좌' : '우'}` : `진행 ${Math.round(i * 100 / this.pts.length)}%`, size: 12, color: C.muted },
+      { s: `속도 ${Math.round(this.d.ta.speed[i])} km/h (베스트 랩)`, size: 13, color: C.ink, mono: true },
+      ...(corner ? [{ s: cnt ? `이 코너 트랙 이탈 ${cnt}번` : '이 코너 트랙 이탈 없음', size: 12, color: cnt ? '#EF4444' : C.dim }] : []),
+    ], p[0], p[1], w, h);
   }
 }
 
@@ -1308,6 +1331,7 @@ tabs.analysis = (() => {
     <div class="filters"><span class="label">서킷 · 차량</span><select class="wide" id="aCombo"></select></div>
     <div class="empty" id="aEmpty" hidden>아직 기록이 없습니다. ACC에서 랩을 완주하면 여기에 쌓입니다.</div>
     <div id="aBody">
+      <div class="panel gap today" id="aToday"></div>
       <div class="panel gap">
         <div class="head"><h2>성장 기록</h2><div style="font-size:12px" class="muted"><span class="swatch" style="background:var(--purple)"></span>그날 최고 &nbsp; <span class="swatch" style="background:var(--blue)"></span>그날 빠른 5랩 평균</div></div>
         <div class="note">달린 날마다 정상 랩(유효 · 피트 아님)의 최고 기록과 빠른 5랩 평균입니다. 평균이 최고에 가까워질수록 실력이 안정된 것입니다.</div>
@@ -1316,14 +1340,14 @@ tabs.analysis = (() => {
       </div>
       <div class="panel gap">
         <h2>이론 최고까지</h2>
-        <div class="note">베스트 랩을 코너마다 "내가 낸 적 있는 그 코너 최고"와 비교했습니다. 이미 한 번 해낸 주행이라, 한 랩에 모으면 줄일 수 있는 시간입니다. 코너 구간은 비교 탭의 코너별 비교와 같습니다.</div>
+        <div class="note">코너마다 내 최고 기록을 모으면 베스트 랩보다 줄일 수 있는 시간.</div>
         <div class="row cols3 gap" id="aPotTiles"></div>
         <div id="aPot"></div><div class="empty" id="aPotEmpty" hidden>주행 기록이 있는 정상 랩이 있어야 계산할 수 있습니다.</div>
       </div>
       <div class="panel gap">
         <h2>트랙 이탈 위치</h2>
         <div class="note" id="aOffNote"></div>
-        <div class="row offrow gap"><canvas id="aOffMap"></canvas><div id="aOffTable"></div></div>
+        <canvas id="aOffMap" style="margin-top:12px"></canvas><div id="aOffTable"></div>
       </div>
     </div>`);
   const sel = $('#aCombo', el), days = new DayChart($('#aDays', el)), off = new OffMap($('#aOffMap', el));
@@ -1340,6 +1364,11 @@ tabs.analysis = (() => {
   }
   async function show2() {
     const d = await api('analysis', { track: picked.track, car: picked.car });
+    const t = d.today;
+    $('#aToday', el).innerHTML = `
+      <div><div class="label">오늘</div><div class="tile-v">${esc(t.date)}</div></div>
+      <div><div class="label">오늘 달린 랩</div><div class="tile-v mono">${t.all}</div><div class="sub">무효 랩 포함 · 아웃·인 랩 제외</div></div>
+      <div><div class="label">오늘 정상 랩</div><div class="tile-v mono green">${t.clean}</div></div>`;
     // 성장
     days.set(d.days);
     const rows = [...d.days].reverse();
@@ -1356,26 +1385,28 @@ tabs.analysis = (() => {
     if (p) {
       $('#aPotTiles', el).innerHTML = `
         <div class="card"><div class="label">베스트 랩</div><div class="tile-v purple">${lap(p.best.ms)}</div><div class="sub">${esc(p.best.when)} · 랩 ${p.best.lap}</div></div>
-        <div class="card"><div class="label">코너별 최고를 모으면</div><div class="tile-v green">−${(p.total / 1000).toFixed(3)}</div><div class="sub">아래 코너들의 합 (직선 구간 제외)</div></div>
-        <div class="card"><div class="label">이론 최고 (미니 섹터 25개)</div><div class="tile-v">${lap(p.ideal)}</div><div class="sub">주행 기록이 있는 정상 랩 ${p.laps}개로 계산</div></div>`;
-      const items = p.items.filter(g => g.gain >= 5);
+        <div class="card"><div class="label">코너별 최고를 모으면</div><div class="tile-v green">−${(p.total / 1000).toFixed(3)}</div><div class="sub">코너 구간만</div></div>
+        <div class="card"><div class="label">이론 최고 (미니 섹터 25개)</div><div class="tile-v">${lap(p.ideal)}</div><div class="sub">정상 랩 ${p.laps}개</div></div>`;
+      const items = [...p.items].sort((x, y) => x.n - y.n);
       putTable($('#aPot', el), [{ t: '코너' }, { t: '베스트 랩', r: 1 }, { t: '그 코너 최고', r: 1 }, { t: '줄일 수 있는 시간', r: 1 }, { t: '최고를 낸 랩' }],
         items.map(g => ({ cells: [
           { v: `${g.n}  ·  ${g.left ? '좌' : '우'}`, cls: 'muted' }, { v: (g.mine / 1000).toFixed(3), cls: 'mono' }, { v: (g.top / 1000).toFixed(3), cls: 'mono' },
-          { v: `−${(g.gain / 1000).toFixed(3)}`, cls: 'mono b green' }, { v: g.from ? `${g.from.when} · 랩 ${g.from.lap}` : '—', cls: 'muted' }] })));
-      if (!items.length) $('#aPot', el).innerHTML = '<div class="empty">베스트 랩이 거의 모든 코너에서 이미 가장 빠릅니다.</div>';
+          g.gain >= 5 ? { v: `−${(g.gain / 1000).toFixed(3)}`, cls: 'mono b green' } : { v: '—', cls: 'muted' },
+          { v: g.gain < 5 ? '베스트 랩' : g.from ? `${g.from.when} · 랩 ${g.from.lap}` : '—', cls: 'muted' }] })));
     }
     // 트랙 이탈
     const o = d.offtrack;
     off.set(o);
     const pts = o?.points || [];
     $('#aOffNote', el).textContent = !o ? '' : pts.length
-      ? `랩이 무효가 된 순간의 위치입니다 (기록된 ${pts.length}번${o.since ? `, ${o.since}부터` : ''}). 이 기능을 넣은 버전 이후의 무효 랩부터 기록되고, 그 전 무효 랩 ${Math.max(0, o.invalid - pts.length)}개는 위치가 없습니다.`
-      : `아직 기록된 트랙 이탈이 없습니다. 이 기능을 넣은 버전부터, 랩이 무효가 되면 그 위치를 기록해 여기에 보여 줍니다.`;
+      ? `랩이 무효가 된 위치 ${pts.length}번${o.since ? ` (${o.since}부터)` : ''}`
+      : `아직 기록된 트랙 이탈이 없습니다 (v0.14.0부터 기록).`;
     const count = new Map();
-    for (const q of pts) { const k = q.n == null ? '직선 · 기타' : `코너 ${q.n}`; count.set(k, (count.get(k) || 0) + 1); }
+    for (const q of pts) count.set(q.n ?? null, (count.get(q.n ?? null) || 0) + 1);
     const list = [...count].sort((a, b) => b[1] - a[1]);
-    putTable($('#aOffTable', el), [{ t: '위치' }, { t: '횟수', r: 1 }], list.map(([k, v]) => ({ cells: [{ v: k }, { v: String(v), cls: 'mono b' }] })));
+    putTable($('#aOffTable', el), [{ t: '위치' }, { t: '횟수', r: 1 }],
+      list.map(([k, v]) => ({ n: k, cells: [{ v: k == null ? '직선 · 기타' : `코너 ${k}` }, { v: String(v), cls: 'mono b' }] })),
+      row => { if (row.n != null) { $('#aOffMap', el).scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => off.flashCorner(row.n), 250); } });
     $('#aOffTable', el).hidden = !list.length;
   }
   return { el, load };

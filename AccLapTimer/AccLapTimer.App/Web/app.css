@@ -125,7 +125,7 @@ tr:last-child td { border-bottom: 0; }
 .share i:last-child { background: var(--orange); border-radius: 0 5px 5px 0; }
 .result { font-size: 22px; font-weight: 600; }
 canvas { display: block; width: 100%; touch-action: pan-y; }
-#map { height: 480px; } #trend { height: 300px; }
+#map, #aOffMap { height: 480px; } #trend { height: 300px; }
 
 /* ---- 설정 ---- */
 .qr { background: #fff; padding: 6px; border-radius: 6px; width: 144px; height: 144px; flex: none; }
@@ -158,7 +158,7 @@ canvas { display: block; width: 100%; touch-action: pan-y; }
   .page { padding-top: 16px; }
   nav button { padding: 16px 12px 14px; }
   .time { font-size: 52px; }
-  #map { height: 400px; }
+  #map, #aOffMap { height: 400px; }
 }
 @media (max-width: 640px) {
   :root { --pad: 12px; }
@@ -178,7 +178,7 @@ canvas { display: block; width: 100%; touch-action: pan-y; }
   .sector .t { font-size: 16px; }
   .sector.inner { padding: 10px; }
   .addr { flex-direction: column; }
-  #map { height: 340px; }
+  #map, #aOffMap { height: 340px; }
   .result { font-size: 18px; }
 }
 @media (max-height: 500px) and (orientation: landscape) {
@@ -208,12 +208,9 @@ canvas { display: block; width: 100%; touch-action: pan-y; }
 #dFbList, #cSummary { margin-top: 8px; }
 
 /* ---- 분석 ---- */
-.offrow { grid-template-columns: minmax(0, 1fr) 240px; align-items: start; }
-#aOffMap { height: 420px; }
-@media (max-width: 900px) {
-  .offrow { grid-template-columns: 1fr; }
-  #aOffMap { height: 340px; }
-}
+#aOffTable { margin-top: 12px; max-width: 420px; }
+.today { display: flex; align-items: baseline; gap: 28px; flex-wrap: wrap; }
+.today .tile-v { font-size: 26px; }
 @media (max-width: 640px) {
   .fb-item { grid-template-columns: 1fr auto; }
   .fb-r { grid-column: 1 / -1; color: var(--muted); }

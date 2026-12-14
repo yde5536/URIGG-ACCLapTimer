@@ -64,6 +64,9 @@ body{color:#F4F4F6;font-family:'Noto Sans KR',system-ui,sans-serif}
 #mapbox{cursor:zoom-in}
 #frame.maponly{grid-template-rows:auto 1fr}
 #frame.maponly #bottom{display:none}
+#frame.timingonly{grid-template-rows:auto 1fr}
+#frame.timingonly #bottom,#frame.timingonly #leds,#frame.timingonly #pit{display:none}
+#frame.timingonly #top{min-height:calc(6*var(--u))}
 #mapbox3{position:relative;border:2px solid #E8E8EC;border-radius:calc(1.8*var(--u));overflow:hidden;min-height:0;cursor:zoom-out}
 #map3{position:absolute;left:2%;top:4%;width:96%;height:92%}
 #circuit3{position:absolute;left:calc(3*var(--u));top:calc(2.4*var(--u));pointer-events:none}
@@ -331,6 +334,7 @@ function showPage(p) {
   }
   [...$('dots').children].forEach((d, i) => d.classList.toggle('on', i + 1 === (p === 4 ? 2 : p)));
   $('frame').classList.toggle('maponly', p === 4);   // 지도 탭: 아래 숫자 줄(TC·ABS·연료 등)을 숨기고 지도를 크게
+  $('frame').classList.toggle('timingonly', p === 3);   // 타이밍 탭: 타이밍 위젯만 (변속 표시등·아래 숫자 줄 숨김)
 }
 showPage(page);
 let swiped = 0;   // 쓸어 넘긴 직후의 누름(click)은 지도 확대로 치지 않는다

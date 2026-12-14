@@ -202,18 +202,31 @@ public static class WebData
             var corners = Corners.Detect(t);
             var ranges = CornerCompare.Compare(t, t, corners);
             var offs = store.OffTracks(track, car);
-            int step = Math.Max(1, t.Points / 400);
+            var idx = new List<int>();
+            if (best.Row.S1 is int s1 && best.Row.S2 is int s2)
+                foreach (var cum in new[] { s1, s1 + s2 })
+                {
+                    int i = Array.FindIndex(t.Time, v => v >= cum);
+                    if (i > 0) idx.Add(i);
+                }
+            var info = Format.Circuit(track);
+            // 지도는 비교 탭과 같은 모양 (같은 그리기 코드를 쓴다)
             offtrack = new
             {
-                x = Enumerable.Range(0, t.Points).Where(i => i % step == 0).Select(i => R(t.X[i], 1)),
-                z = Enumerable.Range(0, t.Points).Where(i => i % step == 0).Select(i => R(t.Z[i], 1)),
-                corners = corners.Select(c => new { n = c.Number, x = R(t.X[c.Apex], 1), z = R(t.Z[c.Apex], 1) }),
+                ta = new { x = t.X.Select(v => R(v, 1)), z = t.Z.Select(v => R(v, 1)), speed = t.Speed.Select(v => R(v, 1)) },
+                sectorIdx = idx,
+                corners = corners.Select(c => new { n = c.Number, start = c.Start, end = c.End, apex = c.Apex, left = c.Left, angle = R(c.AngleDeg, 1) }),
+                lengthM = R(Corners.LengthM(t), 1),
+                circuit = new { name = Format.Track(track), official = info?.Official ?? "", country = info?.Country ?? "" },
                 points = offs.Select(o => new { x = R(o.Off.X, 1), z = R(o.Off.Z, 1), n = Coach.CornerAt(o.Off.Position, ranges, t.Points), when = Format.When(o.At, now) }),
                 invalid = laps.Count(l => !l.IsValid),
                 since = offs.Count > 0 ? offs[0].At.ToString("yyyy-MM-dd") : null,
             };
         }
-        return J(new { days, potential, offtrack, cleanLaps = clean.Count });
+        // 오늘: 피트 랩(아웃·인 랩)을 뺀 랩 수와 그중 정상 랩 수
+        var todayLaps = laps.Where(l => l.RecordedAt.Date == now.Date && !l.IsPit).ToList();
+        var today = new { date = now.ToString("yyyy-MM-dd"), all = todayLaps.Count, clean = todayLaps.Count(l => l.IsValid) };
+        return J(new { today, days, potential, offtrack, cleanLaps = clean.Count });
     }
 
     /// <summary>두 랩 비교: 주행 기록 두 개, 도미넌스, 섹터 경계, 코너와 코너별 비교, 서킷 머리글.</summary>
