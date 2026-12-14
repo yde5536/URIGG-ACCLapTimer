@@ -977,7 +977,7 @@ tabs.compare = (() => {
       <div class="panel gap" id="cMapPanel">
         <div class="head"><h2>트랙 도미넌스</h2><div style="font-size:12px" class="muted"><span class="swatch" style="background:var(--blue)"></span>랩 A가 빠른 구간 &nbsp; <span class="swatch" style="background:var(--orange)"></span>랩 B가 빠른 구간</div></div>
         <div class="note">구간마다 더 빨리 지나간 랩의 색으로 칠했습니다. 선 위를 가리키면 자세히 보입니다.</div>
-        <canvas id="map" style="margin-top:12px"></canvas>
+        <canvas id="map" style="margin-top:24px"></canvas>
       </div>
       <div class="panel gap">
         <h2>코너별 비교</h2>
@@ -1328,6 +1328,7 @@ class OffMap extends TrackMap {
 // ---------- 분석 ----------
 tabs.analysis = (() => {
   const el = page('analysis', `
+    <div class="adate" id="aDate"></div>
     <div class="filters"><span class="label">서킷 · 차량</span><select class="wide" id="aCombo"></select></div>
     <div class="empty" id="aEmpty" hidden>아직 기록이 없습니다. ACC에서 랩을 완주하면 여기에 쌓입니다.</div>
     <div id="aBody">
@@ -1347,7 +1348,7 @@ tabs.analysis = (() => {
       <div class="panel gap">
         <h2>트랙 이탈 위치</h2>
         <div class="note" id="aOffNote"></div>
-        <canvas id="aOffMap" style="margin-top:12px"></canvas><div id="aOffTable"></div>
+        <canvas id="aOffMap" style="margin-top:24px"></canvas><div id="aOffTable"></div>
       </div>
     </div>`);
   const sel = $('#aCombo', el), days = new DayChart($('#aDays', el)), off = new OffMap($('#aOffMap', el));
@@ -1364,9 +1365,9 @@ tabs.analysis = (() => {
   }
   async function show2() {
     const d = await api('analysis', { track: picked.track, car: picked.car });
-    const t = d.today;
+    const t = d.today, td = new Date(t.date + 'T00:00:00');
+    $('#aDate', el).innerHTML = `${td.getFullYear()}년 ${td.getMonth() + 1}월 ${td.getDate()}일 <span>${'일월화수목금토'[td.getDay()]}요일</span>`;
     $('#aToday', el).innerHTML = `
-      <div><div class="label">오늘</div><div class="tile-v">${esc(t.date)}</div></div>
       <div><div class="label">오늘 달린 랩</div><div class="tile-v mono">${t.all}</div><div class="sub">무효 랩 포함 · 아웃·인 랩 제외</div></div>
       <div><div class="label">오늘 정상 랩</div><div class="tile-v mono green">${t.clean}</div></div>`;
     // 성장

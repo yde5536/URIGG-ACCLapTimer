@@ -209,6 +209,9 @@ canvas { display: block; width: 100%; touch-action: pan-y; }
 
 /* ---- 분석 ---- */
 #aOffTable { margin-top: 12px; max-width: 420px; }
+.adate { font-size: 34px; font-weight: 700; letter-spacing: -0.5px; margin: 4px 0 18px; }
+.adate span { color: var(--muted); font-weight: 500; font-size: 24px; margin-left: 6px; }
+@media (max-width: 640px) { .adate { font-size: 26px; } .adate span { font-size: 18px; } }
 .today { display: flex; align-items: baseline; gap: 28px; flex-wrap: wrap; }
 .today .tile-v { font-size: 26px; }
 @media (max-width: 640px) {
