@@ -72,7 +72,7 @@ tabs.analysis = (() => {
     const vs = (v, p) => v == null || p == null ? '' : `<div class="sub">지난번 대비 <span class="mono b ${v < p ? 'green' : v > p ? 'bad' : ''}">${delta(v - p)}</span></div>`;
     $('#aTiles', el).innerHTML = `
       <div class="card"><div class="label">${w} 달린 랩</div><div class="tile-v mono">${t.all}</div><div class="sub">무효 랩 포함 · 아웃·인 랩 제외</div></div>
-      <div class="card"><div class="label">${w} 정상 랩</div><div class="tile-v mono green">${t.clean}</div></div>
+      <div class="card"><div class="label">${w} 유효 랩</div><div class="tile-v mono green">${t.clean}</div></div>
       <div class="card"><div class="label">${w} 최고</div><div class="tile-v mono purple">${lap(t.best)}</div>${vs(t.best, pv?.best)}</div>
       <div class="card"><div class="label">빠른 ${t.topN || 5}랩 평균</div><div class="tile-v mono">${lap(t.top5)}</div>${vs(t.top5, pv?.top5)}</div>`;
     if (pv) { const q = dayOf(pv.date); $('#aPrevNote', el).textContent = `지난번에 달린 날 ${q.getMonth() + 1}월 ${q.getDate()}일 (${WD[q.getDay()]}): 최고 ${lap(pv.best)} · 빠른 ${pv.topN}랩 평균 ${lap(pv.top5)}`; }
@@ -90,16 +90,16 @@ tabs.analysis = (() => {
       const title = `${hm(f.at)} ${f.session}`;
       const btns = g.id == null ? '' : `<div class="btns"><button class="btn sm" data-act="cmp" data-sid="${g.id}">이 세션 랩 비교</button>` +
         (PC ? `<button class="btn sm danger" data-act="del" data-sid="${g.id}" data-n="${g.laps.length}" data-title="${esc(title)}">세션 삭제</button>` : '') + '</div>';
-      return `<div class="sess"><div class="sess-head"><div><b>${esc(title)}</b> <span class="muted">· 랩 ${g.laps.length} · 정상 ${clean.length}${best != null ? ` · 최고 <span class="mono purple">${lap(best)}</span>` : ''}</span></div>${btns}</div><div class="sess-tbl" data-k="${k}"></div></div>`;
+      return `<div class="sess"><div class="sess-head"><div><b>${esc(title)}</b> <span class="muted">· 랩 ${g.laps.length} · 유효 ${clean.length}${best != null ? ` · 최고 <span class="mono purple">${lap(best)}</span>` : ''}</span></div>${btns}</div><div class="sess-tbl" data-k="${k}"></div></div>`;
     }).join('');
     groups.forEach((g, k) => putTable($(`.sess-tbl[data-k="${k}"]`, box), [{ t: '시각' }, ...LAP_COLS],
       g.laps.map(l => ({ cells: [{ v: l.at.slice(11), cls: 'muted' }, ...lapCells(l, t.best, bs)] }))));
-    potFill(el, 'aPot', d.potential, '이날 주행 기록이 있는 정상 랩이 없습니다.');
+    potFill(el, 'aPot', d.potential, '이날 주행 기록이 있는 유효 랩이 없습니다.');
     // 코너별 꾸준함: 흔들림(±)이 큰 코너부터
     const rows = [...(d.spread || [])].sort((x, y) => y.sd - x.sd), worst = rows.slice(0, 3).map(r => r.n);
     $('#aSpreadNote', el).textContent = d.spreadLaps >= 3
-      ? `이날 정상 랩 ${d.spreadLaps}개로, 코너마다 걸린 시간이 랩마다 얼마나 흔들렸는지. 흔들림이 큰 코너가 실수가 잦은 곳입니다.`
-      : '이날 주행 기록이 있는 정상 랩이 3개 이상이어야 볼 수 있습니다.';
+      ? `이날 유효 랩 ${d.spreadLaps}개로, 코너마다 걸린 시간이 랩마다 얼마나 흔들렸는지. 흔들림이 큰 코너가 실수가 잦은 곳입니다.`
+      : '이날 주행 기록이 있는 유효 랩이 3개 이상이어야 볼 수 있습니다.';
     putTable($('#aSpread', el), [{ t: '코너' }, { t: '흔들림 (±)', r: 1 }, { t: '평균 − 최고', r: 1 }, { t: '브레이크 시점 흔들림', r: 1 }, { t: '최저 속도 흔들림', r: 1 }],
       rows.map(r => ({ cells: [
         { v: `${r.n}번 코너 · ${r.left ? '좌' : '우'}`, cls: worst.includes(r.n) ? 'b' : 'muted' },

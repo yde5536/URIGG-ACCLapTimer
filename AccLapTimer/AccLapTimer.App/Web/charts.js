@@ -466,7 +466,7 @@ class TrendChart {
   }
   set(laps) {
     this.laps = laps; this.hover = -1;
-    // 세로 범위: 정상 랩 기준 (피트 랩처럼 훨씬 느린 랩은 가장자리에 붙인다)
+    // 세로 범위: 유효 랩 기준 (피트 랩처럼 훨씬 느린 랩은 가장자리에 붙인다)
     let basis = laps.filter(l => l.clean).map(l => l.ms);
     if (!basis.length) basis = laps.map(l => l.ms);
     if (basis.length) {
@@ -557,7 +557,7 @@ class DayChart {
     const narrow = w < 560;
     this.plot = { l: narrow ? 64 : 76, t: 14, w: Math.max(10, w - (narrow ? 64 : 76) - 18), h: Math.max(10, h - 14 - 30) };
     const P = this.plot;
-    if (!n) { text(c, '정상 랩 기록이 아직 없습니다.', w / 2, h / 2 - 8, 13, C.dim, { align: 'center' }); return; }
+    if (!n) { text(c, '유효 랩 기록이 아직 없습니다.', w / 2, h / 2 - 8, 13, C.dim, { align: 'center' }); return; }
     const vals = days.flatMap(d => [d.best, d.top5]);
     let [lo, hi, st] = niceScale(Math.min(...vals), Math.max(...vals), 4);
     if (hi - lo < st) hi = lo + st;
@@ -585,7 +585,7 @@ class DayChart {
       c.strokeStyle = C.muted; c.lineWidth = 1; c.beginPath(); c.moveTo(x, P.t); c.lineTo(x, P.t + P.h); c.stroke();
       const prev = this.hover > 0 ? days[this.hover - 1] : null;
       const lines = [
-        { s: `${d.date} · 정상 랩 ${d.laps}개`, size: 12, color: C.muted },
+        { s: `${d.date} · 유효 랩 ${d.laps}개`, size: 12, color: C.muted },
         { s: `최고        ${lap(d.best)}`, size: 13, color: C.purpleInk, mono: true },
         { s: `빠른 ${d.topN}랩 평균 ${lap(d.top5)}`, size: 13, color: C.blue, mono: true },
       ];
@@ -601,7 +601,7 @@ class OffMap extends TrackMap {
   draw() {
     const { c, w, h } = prep(this.cv);
     if (!this.d || !this.hasShape()) {
-      text(c, '주행 기록이 있는 정상 랩이 있어야 지도를 그릴 수 있습니다.', w / 2, h / 2 - 8, 13, C.dim, { align: 'center' });
+      text(c, '주행 기록이 있는 유효 랩이 있어야 지도를 그릴 수 있습니다.', w / 2, h / 2 - 8, 13, C.dim, { align: 'center' });
       this.pts = []; return;
     }
     this.layout(c);
@@ -664,7 +664,7 @@ function potFill(el, id, p, empty) {
   $(`#${id}Tiles`, el).innerHTML = `
     <div class="card"><div class="label">가장 빠른 랩</div><div class="tile-v purple">${lap(p.best.ms)}</div><div class="sub">${esc(p.best.when)} · 랩 ${p.best.lap}</div></div>
     <div class="card"><div class="label">코너 최고를 모으면</div><div class="tile-v green">−${(p.total / 1000).toFixed(3)}</div><div class="sub">코너 구간만</div></div>
-    <div class="card"><div class="label">이론 최고 (미니 섹터 25개 합)</div><div class="tile-v">${lap(p.ideal)}</div><div class="sub">정상 랩 ${p.laps}개</div></div>`;
+    <div class="card"><div class="label">이론 최고 (미니 섹터 25개 합)</div><div class="tile-v">${lap(p.ideal)}</div><div class="sub">유효 랩 ${p.laps}개</div></div>`;
   putTable($(`#${id}Tbl`, el), [{ t: '코너' }, { t: '가장 빠른 랩에서', r: 1 }, { t: '그 코너 최고', r: 1 }, { t: '줄일 수 있는 시간', r: 1 }, { t: '최고를 낸 랩' }],
     [...p.items].sort((x, y) => x.n - y.n).map(g => ({ cells: [
       { v: `${g.n}번 코너 · ${g.left ? '좌' : '우'}`, cls: 'muted' }, { v: (g.mine / 1000).toFixed(3), cls: 'mono' }, { v: (g.top / 1000).toFixed(3), cls: 'mono' },

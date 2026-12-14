@@ -12,7 +12,7 @@ tabs.records = (() => {
         <div class="card"><div class="label">평균</div><div class="tile-v" id="rMean">—</div></div>
         <div class="card"><div class="label">표준편차</div><div class="tile-v" id="rSd">—</div></div>
         <div class="card"><div class="label">이론 최고 (미니 섹터 25개 합)</div><div class="tile-v" id="rIdeal">—</div></div>
-        <div class="card"><div class="label">정상 랩 / 전체</div><div class="tile-v" id="rCount">—</div></div>
+        <div class="card"><div class="label">유효 랩 / 전체</div><div class="tile-v" id="rCount">—</div></div>
       </div>
       <div class="panel gap">
         <div class="head"><h2>기록 추이</h2><div class="seg" id="rTrendSeg"><button data-v="day" class="on">날짜별</button><button data-v="lap">랩별</button></div></div>
@@ -36,7 +36,7 @@ tabs.records = (() => {
   let picked = null, trend = 'day', lapsOpen = false, lapCount = 0;
   sel.onchange = () => { picked = combos.list[+sel.value]; choose(picked); show2(); };
   all.onchange = () => show2();
-  const trendNote = { day: '달린 날마다 정상 랩의 최고와 빠른 5랩 평균. 날짜를 누르면 하루 탭에서 그날을 봅니다.', lap: '랩 하나하나를 달린 순서대로. 점선은 세션 경계입니다.' };
+  const trendNote = { day: '달린 날마다 유효 랩의 최고와 빠른 5랩 평균. 날짜를 누르면 하루 탭에서 그날을 봅니다.', lap: '랩 하나하나를 달린 순서대로. 점선은 세션 경계입니다.' };
   function setTrend(v) {
     trend = v;
     $$('#rTrendSeg button', el).forEach(b => b.classList.toggle('on', b.dataset.v === v));
@@ -78,7 +78,7 @@ tabs.records = (() => {
     if (picked !== me) return;
     days.set(o.days);
     const rows = [...o.days].reverse();
-    putTable($('#rDayTable', el), [{ t: '날짜' }, { t: '최고', r: 1 }, { t: '전날 대비', r: 1 }, { t: '빠른 5랩 평균', r: 1 }, { t: '정상 랩', r: 1 }],
+    putTable($('#rDayTable', el), [{ t: '날짜' }, { t: '최고', r: 1 }, { t: '전날 대비', r: 1 }, { t: '빠른 5랩 평균', r: 1 }, { t: '유효 랩', r: 1 }],
       rows.slice(0, 30).map((x, k) => {
         const prev = rows[k + 1], dd = prev ? x.best - prev.best : null;
         return { d: x.date, cells: [{ v: x.date, cls: 'muted' }, { v: lap(x.best), cls: 'mono purple' },
@@ -86,7 +86,7 @@ tabs.records = (() => {
           { v: lap(x.top5), cls: 'mono' }, { v: String(x.laps), cls: 'mono' }] };
       }),
       row => tabs.analysis.goDate(me.track, me.car, row.d));
-    potFill(el, 'rPot', o.potential, '주행 기록이 있는 정상 랩이 있어야 계산할 수 있습니다.');
+    potFill(el, 'rPot', o.potential, '주행 기록이 있는 유효 랩이 있어야 계산할 수 있습니다.');
     offFill(el, 'rOff', off, o.offtrack, (x, pts) => !x ? '' : pts.length
       ? `랩이 무효가 된 위치 ${pts.length}번${x.since ? ` (${x.since}부터)` : ''}` : '아직 기록된 트랙 이탈이 없습니다 (v0.14.0부터 기록).');
   }
