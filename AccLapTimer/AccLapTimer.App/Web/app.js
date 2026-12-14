@@ -540,6 +540,231 @@ class TelemetryChart {
   }
 }
 
+// ---------- 주행 데이터 하나만 크게 (확대·이동) ----------
+// 속도 · 시간 차이 · 스로틀 · 브레이크 중 하나를 화면 가득 그린다. 가로(트랙 거리)만 확대한다.
+// 확대: ＋ − 버튼, 마우스 휠, 두 손가락 벌리기, 코너 번호 누르기. 이동: 끌기. 원래 크기: ↺, 두 번 클릭·탭.
+const LANE_NAMES = ['속도', '시간 차이', '스로틀', '브레이크'];
+class LaneChart {
+  constructor(cv) {
+    this.cv = cv; this.d = null; this.diff = []; this.k = 0; this.v0 = 0; this.v1 = 1; this.hover = -1; this.cornerHits = [];
+    this.onView = null;
+    watchSize(cv, () => this.draw());
+    const pts = new Map();
+    let pan = null, pinch = null, lastTap = 0;
+    const pos = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    cv.addEventListener('pointerdown', e => {
+      const p = pos(e);
+      pts.set(e.pointerId, p); cv.setPointerCapture(e.pointerId);
+      if (pts.size === 2) {
+        const [a, b] = [...pts.values()];
+        pinch = { dist: Math.max(20, Math.abs(a[0] - b[0])), v0: this.v0, v1: this.v1, mid: (a[0] + b[0]) / 2 };
+        pan = null; return;
+      }
+      const hit = this.cornerHits.find(h => p[0] >= h.x0 && p[0] <= h.x1 && p[1] >= h.y0 && p[1] <= h.y1);
+      if (hit) { this.zoomCorner(hit.k); pts.delete(e.pointerId); return; }
+      if (e.pointerType !== 'mouse') {
+        const now = Date.now();
+        if (now - lastTap < 320) { this.reset(); lastTap = 0; return; }
+        lastTap = now;
+      }
+      pan = { x: p[0], v0: this.v0, v1: this.v1, moved: false };
+      this.hoverX(p[0]);
+    });
+    cv.addEventListener('pointermove', e => {
+      const p = pos(e);
+      if (pts.has(e.pointerId)) pts.set(e.pointerId, p);
+      if (pinch && pts.size >= 2) {
+        const [a, b] = [...pts.values()];
+        const f = Math.max(20, Math.abs(a[0] - b[0])) / pinch.dist;
+        this.setView(pinch.v0, pinch.v1);
+        this.zoomAt(pinch.mid, f);
+        return;
+      }
+      if (pan && pts.has(e.pointerId)) {
+        const dx = p[0] - pan.x;
+        if (Math.abs(dx) > 4) pan.moved = true;
+        if (pan.moved) {
+          const span = pan.v1 - pan.v0, dv = -dx / this.plot.w * span;
+          this.setView(pan.v0 + dv, pan.v1 + dv); return;
+        }
+      }
+      if (e.pointerType === 'mouse' || pts.has(e.pointerId)) this.hoverX(p[0]);
+      cv.style.cursor = this.cornerHits.some(h => p[0] >= h.x0 && p[0] <= h.x1 && p[1] >= h.y0 && p[1] <= h.y1) ? 'zoom-in' : this.v1 - this.v0 < 1 ? 'grab' : 'crosshair';
+    });
+    const up = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) pan = null; };
+    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    cv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') { this.hover = -1; this.draw(); } });
+    cv.addEventListener('dblclick', () => this.reset());
+    cv.addEventListener('wheel', e => {
+      if (!this.d) return;
+      e.preventDefault();
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) { const span = this.v1 - this.v0, dv = e.deltaX / this.plot.w * span; this.setView(this.v0 + dv, this.v1 + dv); return; }
+      this.zoomAt(pos(e)[0], Math.exp(-e.deltaY * 0.0022));
+    }, { passive: false });
+  }
+  get n() { return this.d ? this.d.ta.time.length : 0; }
+  set(d) { this.d = d; this.diff = d ? d.ta.time.map((t, i) => t - d.tb.time[i]) : []; this.hover = -1; this.v0 = 0; this.v1 = 1; this.draw(); this.onView?.(); }
+  lane(k) { this.k = k; this.hover = -1; this.draw(); }
+  get minSpan() { return Math.min(1, Math.max(0.004, 24 / Math.max(1, this.n - 1))); }
+  setView(a, b) {
+    let span = Math.min(1, Math.max(this.minSpan, b - a));
+    a = Math.max(0, Math.min(1 - span, a));
+    this.v0 = a; this.v1 = a + span; this.draw(); this.onView?.();
+  }
+  zoomAt(x, f) {
+    if (!this.plot) return;
+    const r = Math.min(1, Math.max(0, (x - this.plot.l) / this.plot.w)), span = this.v1 - this.v0;
+    const at = this.v0 + r * span, next = Math.min(1, Math.max(this.minSpan, span / f));
+    this.setView(at - r * next, at - r * next + next);
+  }
+  zoom(f) { if (this.plot) this.zoomAt(this.plot.l + this.plot.w / 2, f); }
+  reset() { this.setView(0, 1); }
+  get zoomed() { return this.v1 - this.v0 < 0.999; }
+  zoomCorner(k) {
+    const n = this.n - 1, pad = Math.max(8, (k.end - k.start) * 0.35);
+    this.setView((k.start - pad) / n, (k.end + pad) / n);
+  }
+  X(i) { return this.plot.l + this.plot.w * (i / Math.max(1, this.n - 1) - this.v0) / (this.v1 - this.v0); }
+  hoverX(x) {
+    if (!this.d || !this.plot) return;
+    const inside = x >= this.plot.l - 4 && x <= this.plot.l + this.plot.w + 4;
+    const f = this.v0 + Math.min(1, Math.max(0, (x - this.plot.l) / this.plot.w)) * (this.v1 - this.v0);
+    const i = inside ? Math.round(f * (this.n - 1)) : -1;
+    if (i !== this.hover) { this.hover = i; this.draw(); }
+  }
+  /** 보이는 범위에 맞춘 세로 눈금: [최소, 최대, 간격] */
+  static nice(min, max, want) {
+    const raw = Math.max(1e-9, (max - min) / want), p = 10 ** Math.floor(Math.log10(raw));
+    const step = [1, 2, 2.5, 5, 10].map(m => m * p).find(s => s >= raw) || 10 * p;
+    return [Math.floor(min / step) * step, Math.ceil(max / step) * step, step];
+  }
+  draw() {
+    const { c, w, h } = prep(this.cv);
+    const narrow = w < 560;
+    this.plot = { l: narrow ? 48 : 60, t: 44, w: Math.max(10, w - (narrow ? 48 : 60) - (narrow ? 10 : 20)), h: Math.max(10, h - 44 - 30) };
+    this.cornerHits = [];
+    if (!this.d) { text(c, '주행 기록이 있는 랩 두 개를 고르세요.', w / 2, h / 2 - 8, 13, C.dim, { align: 'center' }); return; }
+    const P = this.plot, a = this.d.ta, b = this.d.tb, n = this.n, k = this.k;
+    const i0 = Math.max(0, Math.floor(this.v0 * (n - 1)) - 1), i1 = Math.min(n - 1, Math.ceil(this.v1 * (n - 1)) + 1);
+    const vis = arr => arr.slice(i0, i1 + 1);
+    const bottom = P.t + P.h;
+    const gridAt = (y, label, color) => {
+      y = Math.round(y) + 0.5;
+      c.strokeStyle = color || C.line; c.lineWidth = 1; c.beginPath(); c.moveTo(P.l, y); c.lineTo(P.l + P.w, y); c.stroke();
+      text(c, label, P.l - 8, y - 7, 11.5, C.dim, { mono: true, align: 'right' });
+    };
+    let Y;
+    if (k === 0) {
+      let [lo, hi, st] = LaneChart.nice(Math.min(...vis(a.speed), ...vis(b.speed)), Math.max(...vis(a.speed), ...vis(b.speed)), 6);
+      if (hi - lo < st) hi = lo + st;
+      Y = v => bottom - P.h * (v - lo) / (hi - lo);
+      for (let v = lo; v <= hi + st / 2; v += st) gridAt(Y(v), String(Math.round(v)));
+    } else if (k === 1) {
+      const m = Math.max(50, ...vis(this.diff).map(Math.abs));
+      const [, hi, st] = LaneChart.nice(0, m, 3);
+      Y = v => P.t + P.h * (0.5 - Math.max(-1, Math.min(1, v / hi)) / 2);
+      for (let v = -hi; v <= hi + st / 2; v += st) gridAt(Y(v), (v > 0 ? '+' : v < 0 ? '−' : '') + (Math.abs(v) / 1000).toFixed(hi < 1000 ? 2 : 1), Math.abs(v) < 1e-6 ? C.muted : null);
+    } else {
+      Y = v => bottom - P.h * v;
+      for (const v of [0, 0.25, 0.5, 0.75, 1]) gridAt(Y(v), String(v * 100));
+    }
+    c.save(); c.beginPath(); c.rect(P.l, P.t - 2, P.w, P.h + 4); c.clip();
+    // 섹터 경계
+    c.setLineDash([3, 3]);
+    this.d.sectorIdx.forEach((si, s) => {
+      const x = Math.round(this.X(si)) + 0.5; if (x < P.l || x > P.l + P.w) return;
+      c.strokeStyle = C.dim; c.lineWidth = 1; c.beginPath(); c.moveTo(x, P.t); c.lineTo(x, bottom); c.stroke();
+      text(c, `S${s + 2}`, x + 4, P.t + 3, 11, C.muted, { halo: 3 });
+    });
+    c.setLineDash([]);
+    const line = (v, color) => {
+      c.strokeStyle = color; c.lineWidth = 2; c.lineJoin = 'round'; c.beginPath();
+      for (let i = i0; i <= i1; i++) { const p = [this.X(i), Y(v[i])]; i === i0 ? c.moveTo(...p) : c.lineTo(...p); }
+      c.stroke();
+    };
+    if (k === 1) {
+      const d = this.diff, zero = Y(0);
+      for (let i = i0; i <= i1;) {
+        const ahead = d[i] <= 0; let j = i;
+        while (j + 1 <= i1 && (d[j + 1] <= 0) === ahead) j++;
+        const end = Math.min(i1, j + 1), col = ahead ? C.blue : C.orange;
+        c.beginPath(); c.moveTo(this.X(i), zero);
+        for (let q = i; q <= end; q++) c.lineTo(this.X(q), Y(d[q]));
+        c.lineTo(this.X(end), zero); c.closePath(); c.fillStyle = col + '33'; c.fill();
+        c.beginPath(); c.moveTo(this.X(i), Y(d[i]));
+        for (let q = i + 1; q <= end; q++) c.lineTo(this.X(q), Y(d[q]));
+        c.strokeStyle = col; c.lineWidth = 2; c.stroke();
+        i = j + 1;
+      }
+      text(c, '아래 = 랩 A가 앞섬', P.l + P.w - 6, bottom - 18, 11.5, C.dim, { align: 'right', halo: 3 });
+    } else {
+      const key = ['speed', null, 'gas', 'brake'][k];
+      line(b[key], C.orange); line(a[key], C.blue);
+    }
+    c.restore();
+    // 코너 번호 (누르면 그 코너로 확대)
+    const rowRight = [-Infinity, -Infinity];
+    for (const kk of this.d.corners) {
+      const x = this.X(kk.apex); if (x < P.l - 2 || x > P.l + P.w + 2) continue;
+      const t = String(kk.n), tw = measure(c, t, 12, true);
+      const row = x - tw / 2 >= rowRight[0] + 6 ? 0 : x - tw / 2 >= rowRight[1] + 6 ? 1 : -1;
+      if (row < 0) continue;
+      const y = row === 0 ? P.t - 40 : P.t - 23;
+      // 코너 구간을 옅게 칠해 어디부터 어디까지인지 보이게
+      const xs = Math.max(P.l, this.X(kk.start)), xe = Math.min(P.l + P.w, this.X(kk.end));
+      if (xe > xs) { c.fillStyle = '#FFFFFF08'; c.fillRect(xs, P.t, xe - xs, P.h); }
+      roundRect(c, x - tw / 2 - 5, y - 1, tw + 10, 18, 4, C.inner, C.input);
+      text(c, t, x - tw / 2, y + 1, 12, C.ink, { bold: true });
+      rowRight[row] = x + tw / 2 + 5;
+      c.strokeStyle = C.line; c.lineWidth = 1; c.beginPath(); c.moveTo(x, y + 17); c.lineTo(x, P.t); c.stroke();
+      this.cornerHits.push({ k: kk, x0: x - tw / 2 - 9, x1: x + tw / 2 + 9, y0: y - 5, y1: y + 21 });
+    }
+    // 거리 눈금
+    const len = this.d.lengthM;
+    if (len > 100) {
+      const m0 = this.v0 * len, m1 = this.v1 * len;
+      const [, , st] = LaneChart.nice(m0, m1, narrow ? 4 : 8);
+      let lastR = -Infinity;
+      for (let m = Math.ceil(m0 / st) * st; m <= m1 + 1e-6; m += st) {
+        const x = P.l + P.w * (m / len - this.v0) / (this.v1 - this.v0);
+        const t = m === 0 ? '0' : m >= 1000 ? `${+(m / 1000).toFixed(st < 100 ? 2 : 1)} km` : `${Math.round(m)} m`, tw = measure(c, t, 11);
+        const tx = Math.max(P.l, Math.min(x - tw / 2, P.l + P.w - tw));
+        if (tx < lastR + 8) continue;
+        c.strokeStyle = C.line; c.lineWidth = 1; c.beginPath(); c.moveTo(Math.round(x) + 0.5, bottom); c.lineTo(Math.round(x) + 0.5, bottom + 4); c.stroke();
+        text(c, t, tx, bottom + 8, 11, C.dim); lastR = tx + tw;
+      }
+    }
+    if (this.zoomed) text(c, `×${(1 / (this.v1 - this.v0)).toFixed(1)}`, P.l + P.w, h - 14, 11, C.muted, { align: 'right' });
+    if (this.hover >= 0) this.drawHover(c, this.hover, Y, i0);
+  }
+  drawHover(c, i, Y, i0) {
+    const P = this.plot, a = this.d.ta, b = this.d.tb, n = this.n, x = Math.round(this.X(i)) + 0.5, k = this.k;
+    if (x < P.l - 1 || x > P.l + P.w + 1) return;
+    c.strokeStyle = C.muted; c.lineWidth = 1; c.beginPath(); c.moveTo(x, P.t); c.lineTo(x, P.t + P.h); c.stroke();
+    const dot = (v, col) => { c.fillStyle = col; c.strokeStyle = C.panel; c.lineWidth = 2; c.beginPath(); c.arc(x, Y(v), 4.5, 0, Math.PI * 2); c.fill(); c.stroke(); };
+    const corner = this.d.corners.find(q => i >= q.start - 5 && i <= q.end + 5);
+    const where = (this.d.lengthM > 0 ? `${Math.round(this.d.lengthM * i / (n - 1))} m` : `${Math.round(i * 100 / n)}%`) + (corner ? ` · 코너 ${corner.n}` : '');
+    const lines = [{ s: where, size: 12, color: C.muted }];
+    const who = (v, unit) => Math.abs(v) < 1e-9 ? '같음' : `${v > 0 ? '랩 A' : '랩 B'}가 ${unit(Math.abs(v))}`;
+    if (k === 1) {
+      const d = this.diff[i]; dot(d, d <= 0 ? C.blue : C.orange);
+      lines.push({ s: Math.abs(d) < 1 ? '여기까지 차이 없음' : `여기까지 ${d < 0 ? '랩 A' : '랩 B'}가 ${(Math.abs(d) / 1000).toFixed(3)}초 앞섬`, size: 13, color: d < 0 ? C.blue : d > 0 ? C.orange : C.ink });
+      if (this.zoomed) {
+        const s = Math.max(0, Math.round(this.v0 * (n - 1))), g = d - this.diff[s];
+        lines.push({ s: Math.abs(g) < 1 ? '화면 왼쪽 끝부터: 차이 없음' : `화면 왼쪽 끝부터: ${g < 0 ? '랩 A' : '랩 B'}가 ${(Math.abs(g) / 1000).toFixed(3)}초 더 빠름`, size: 12, color: C.ink });
+      }
+    } else {
+      const key = ['speed', null, 'gas', 'brake'][k], va = a[key][i], vb = b[key][i];
+      dot(vb, C.orange); dot(va, C.blue);
+      const fmt = k === 0 ? v => `${String(Math.round(v)).padStart(4)} km/h` : v => `${String(Math.round(v * 100)).padStart(4)} %`;
+      lines.push({ s: `랩 A ${fmt(va)}`, size: 13, color: C.blue, mono: true }, { s: `랩 B ${fmt(vb)}`, size: 13, color: C.orange, mono: true });
+      const gap = k === 0 ? va - vb : (va - vb) * 100;
+      lines.push({ s: k === 0 ? (Math.abs(gap) < 0.5 ? '속도 같음' : `${who(gap, v => `${Math.round(v)} km/h 빠름`)}`) : (Math.abs(gap) < 0.5 ? '같음' : `${who(gap, v => `${Math.round(v)}% 더 밟음`)}`), size: 12, color: C.ink });
+    }
+    tipBox(c, lines, x, P.t + 70, P.l + P.w, P.t + P.h + 30);
+  }
+}
+
 // ---------- 랩타임 추이 ----------
 class TrendChart {
   constructor(cv) {
@@ -891,14 +1116,64 @@ tabs.compare = (() => {
         <div class="filters" style="margin-top:12px" id="cMoreRow"><button class="btn" id="cMore"></button><span class="note" id="cMoreNote" style="margin:0"></span></div>
       </div>
       <div class="panel gap">
-        <h2>주행 데이터</h2>
-        <div class="note">속도·누적 시간 차이·스로틀·브레이크를 트랙 거리 순으로 겹쳐 봅니다. 가리킨 지점은 지도에도 표시됩니다.</div>
+        <div class="head"><h2>주행 데이터</h2><div class="btns" id="cLaneBtns">${LANE_NAMES.map((t, k) => `<button class="btn sm" data-k="${k}">${t} 크게</button>`).join('')}</div></div>
+        <div class="note">속도·누적 시간 차이·스로틀·브레이크를 트랙 거리 순으로 겹쳐 봅니다. 가리킨 지점은 지도에도 표시됩니다. 그래프를 누르면 그 항목만 크게 보고 확대할 수 있습니다.</div>
         <canvas id="tele" style="margin-top:12px"></canvas>
       </div>
+    </div>
+    <div class="sheet" id="cSheet" hidden>
+      <div class="sheet-bar">
+        <div class="seg" id="cSeg">${LANE_NAMES.map((t, k) => `<button data-k="${k}">${t}</button>`).join('')}</div>
+        <div class="sheet-legend"><span class="swatch" style="background:var(--blue)"></span>랩 A <span class="swatch" style="background:var(--orange);margin-left:10px"></span>랩 B</div>
+        <div class="btns sheet-zoom"><button class="btn sm" data-z="in" title="확대">＋</button><button class="btn sm" data-z="out" title="축소">−</button><button class="btn sm" data-z="reset" title="원래 크기">↺</button></div>
+        <button class="icon" id="cSheetClose" title="닫기"><svg viewBox="0 0 16 16"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg></button>
+      </div>
+      <canvas id="lane"></canvas>
+      <div class="note sheet-hint" id="cSheetHint"></div>
     </div>`);
   const combo = $('#cCombo', el);
   const map = new TrackMap($('#map', el)), chart = new TelemetryChart($('#tele', el));
   map.onHover = i => chart.showAt(i); chart.onHover = i => map.showAt(i);
+
+  // 주행 데이터 하나만 크게 보기
+  const sheet = $('#cSheet', el), laneChart = new LaneChart($('#lane', el));
+  let laneData = null;
+  const coarse = matchMedia('(pointer: coarse)').matches;
+  $('#cSheetHint', el).textContent = coarse
+    ? '두 손가락 벌리기·＋ −: 확대 · 끌기: 좌우 이동 · 코너 번호 탭: 그 코너로 확대 · 두 번 탭: 원래 크기'
+    : '휠·＋ −: 확대 · 끌기: 좌우 이동 · 코너 번호 클릭: 그 코너로 확대 · 두 번 클릭: 원래 크기';
+  function openLane(k) {
+    if (!chart.d) return;
+    if (laneData !== chart.d) { laneData = chart.d; laneChart.set(chart.d); }
+    sheet.hidden = false;
+    pickLane(k);
+  }
+  function pickLane(k) {
+    $$('#cSeg button', el).forEach(b => b.classList.toggle('on', +b.dataset.k === k));
+    laneChart.lane(k);
+  }
+  function closeLane() { sheet.hidden = true; }
+  $$('#cLaneBtns button', el).forEach(b => b.onclick = () => openLane(+b.dataset.k));
+  $$('#cSeg button', el).forEach(b => b.onclick = () => pickLane(+b.dataset.k));
+  $$('.sheet-zoom button', el).forEach(b => b.onclick = () => b.dataset.z === 'reset' ? laneChart.reset() : laneChart.zoom(b.dataset.z === 'in' ? 1.6 : 1 / 1.6));
+  laneChart.onView = () => {
+    const [zi, zo, zr] = $$('.sheet-zoom button', el);
+    zo.disabled = zr.disabled = !laneChart.zoomed;
+    zi.disabled = laneChart.v1 - laneChart.v0 <= laneChart.minSpan + 1e-9;
+  };
+  $('#cSheetClose', el).onclick = closeLane;
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !sheet.hidden) closeLane(); });
+  // 큰 그래프에서 누른 칸(속도·시간 차이·스로틀·브레이크)을 크게 연다. 끌어서 스크롤한 것은 누름으로 치지 않는다.
+  {
+    const tele = $('#tele', el); let down = null;
+    tele.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
+    tele.addEventListener('click', e => {
+      if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 8 || !chart.d || !chart.plot) return;
+      const y = e.clientY - tele.getBoundingClientRect().top;
+      for (let k = 0; k < LANES.length; k++) { const L = chart.lane(k); if (y >= L.t - 13 && y <= L.b + 13) { openLane(k); return; } }
+    });
+    tele.style.cursor = 'zoom-in';
+  }
   let pickedCombo = null, list = null, pre = null, cornerRows = [], cornersAll = false, compareKey = '';
   const TOP = 10;
 
@@ -1000,7 +1275,7 @@ tabs.compare = (() => {
     compareKey = key;
     const d = await api('compare', { a, b });
     if (compareKey !== key) return;
-    if (!d.ok) { map.set(null); chart.set(null); cornerRows = []; fillCorners(); return; }
+    if (!d.ok) { map.set(null); chart.set(null); cornerRows = []; fillCorners(); closeLane(); return; }
     const res = $('#cResult', el);
     if (a === b) { res.textContent = '같은 랩입니다'; res.style.color = C.ink; }
     else if (d.dom.lapDiff === 0) { res.textContent = '두 랩의 기록이 같습니다'; res.style.color = C.ink; }
@@ -1014,6 +1289,7 @@ tabs.compare = (() => {
     putTable($('#cSectors', el), [{ t: '섹터' }, { t: '랩 A', r: 1 }, { t: '랩 B', r: 1 }, { t: '차이', r: 1 }],
       [0, 1, 2].map(i => secRow(`S${i + 1}`, d.a.s[i], d.b.s[i])).concat([secRow('랩', d.a.ms, d.b.ms)]));
     map.set(d); chart.set(d);
+    if (!sheet.hidden) { laneData = d; laneChart.set(d); }
     cornerRows = d.cornerDiffs; cornersAll = false; fillCorners();
   }
 

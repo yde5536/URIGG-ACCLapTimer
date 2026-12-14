@@ -37,9 +37,16 @@ body{color:#F4F4F6;font-family:'Noto Sans KR',system-ui,sans-serif}
 .page{position:absolute;inset:0;display:grid;gap:calc(1.8*var(--u));background:#000;transition:transform .28s ease,opacity .28s ease,visibility 0s}
 .page.off{opacity:0;visibility:hidden;pointer-events:none;transition:transform .28s ease,opacity .28s ease,visibility 0s .28s}
 #p1{grid-template-columns:1fr .9fr 1fr}
-#p1.off{transform:translateX(-6%)}
 #p2{grid-template-columns:1.9fr 1fr}
-#p2.off{transform:translateX(6%)}
+#p3{grid-template-columns:1fr}
+.page.off.before{transform:translateX(-6%)}
+.page.off.after{transform:translateX(6%)}
+#mapbox{cursor:zoom-in}
+#mapbox3{position:relative;border:2px solid #E8E8EC;border-radius:calc(1.8*var(--u));overflow:hidden;min-height:0;cursor:zoom-out}
+#map3{position:absolute;left:2%;top:4%;width:96%;height:92%}
+#circuit3{position:absolute;left:calc(3*var(--u));top:calc(2.4*var(--u));pointer-events:none}
+#circuit3 .n{font-size:calc(5*var(--u));font-weight:700;line-height:1.1}
+#nomap3{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;font-size:calc(3.2*var(--u));color:#6B6E78;line-height:1.5}
 
 /* 타이어 */
 #tyres{padding:calc(1.8*var(--u)) calc(2.2*var(--u));display:flex;flex-direction:column}
@@ -129,7 +136,7 @@ body{color:#F4F4F6;font-family:'Noto Sans KR',system-ui,sans-serif}
 <div id="top">
   <div id="pit">PIT</div>
   <div id="leds"></div>
-  <div id="dots"><div class="on"></div><div></div></div>
+  <div id="dots"><div class="on"></div><div></div><div></div></div>
 </div>
 
 <div id="pages">
@@ -165,17 +172,17 @@ body{color:#F4F4F6;font-family:'Noto Sans KR',system-ui,sans-serif}
   </div>
 
   <!-- 탭 2: 트랙 -->
-  <div class="page off" id="p2">
+  <div class="page off after" id="p2">
     <div id="mapbox">
-      <svg id="map" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-        <path id="trk0" fill="none" stroke="#3A3D46" stroke-width="30" stroke-linejoin="round"></path>
-        <path id="trk1" fill="none" stroke="#DADBE0" stroke-width="16" stroke-linejoin="round"></path>
-        <line id="startln" stroke="#E10600" stroke-width="9" stroke-linecap="round"></line>
-        <g id="corners"></g>
-        <g id="cardot" style="display:none">
-          <circle r="26" fill="#3B82F6" fill-opacity=".35"></circle>
-          <circle r="14" fill="#3B82F6" stroke="#FFFFFF" stroke-width="5"></circle>
-        </g>
+      <svg id="map" class="trkmap" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+        <path class="t0" fill="none" stroke="#3A3D46" stroke-width="30" stroke-linejoin="round"></path>
+        <path class="t1" fill="none" stroke="#DADBE0" stroke-width="16" stroke-linejoin="round"></path>
+        <line class="st" stroke="#E10600" stroke-width="9" stroke-linecap="round"></line>
+        <g class="cn"></g>
+        <g class="car" style="display:none"><g class="rot">
+          <circle r="40" fill="#3B82F6" fill-opacity=".28"></circle>
+          <path d="M34,0 L-20,-24 L-9,0 L-20,24 Z" fill="#3B82F6" stroke="#FFFFFF" stroke-width="6" stroke-linejoin="round"></path>
+        </g></g>
       </svg>
       <div id="nomap">이 서킷의 주행 기록이 아직 없습니다.<br>한 바퀴를 마치면 지도가 나옵니다.</div>
       <div id="mapinfo">
@@ -201,6 +208,24 @@ body{color:#F4F4F6;font-family:'Noto Sans KR',system-ui,sans-serif}
         <div class="k">그립 <span id="grip" style="color:#8FE3A8;font-weight:700;font-size:calc(3.2*var(--u))">—</span></div>
         <div id="flag">깃발 없음</div>
       </div>
+    </div>
+  </div>
+
+  <!-- 탭 3: 지도만 크게 -->
+  <div class="page off after" id="p3">
+    <div id="mapbox3">
+      <svg id="map3" class="trkmap" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+        <path class="t0" fill="none" stroke="#3A3D46" stroke-width="30" stroke-linejoin="round"></path>
+        <path class="t1" fill="none" stroke="#DADBE0" stroke-width="16" stroke-linejoin="round"></path>
+        <line class="st" stroke="#E10600" stroke-width="9" stroke-linecap="round"></line>
+        <g class="cn"></g>
+        <g class="car" style="display:none"><g class="rot">
+          <circle r="40" fill="#3B82F6" fill-opacity=".28"></circle>
+          <path d="M34,0 L-20,-24 L-9,0 L-20,24 Z" fill="#3B82F6" stroke="#FFFFFF" stroke-width="6" stroke-linejoin="round"></path>
+        </g></g>
+      </svg>
+      <div id="nomap3">이 서킷의 주행 기록이 아직 없습니다.<br>한 바퀴를 마치면 지도가 나옵니다.</div>
+      <div id="circuit3"><div class="n" id="cname3"></div><div class="small muted" id="cfacts3"></div></div>
     </div>
   </div>
   <div id="banner"><b id="bannerT">PC 연결 중…</b><span id="bannerS"></span></div>
@@ -255,29 +280,65 @@ for (let i = 0; i < 3; i++) {
 }
 
 // ---- 탭 전환 (스와이프 · 점 누르기) ----
+// 탭 1 주행 · 탭 2 트랙 · 탭 3 지도만 크게. 옆으로 쓸면 옆 탭, 탭 2의 지도를 누르면 확대되며 탭 3으로, 탭 3을 누르면 다시 탭 2로.
+const PAGES = 3;
 let page = Number(new URLSearchParams(location.search).get('page') || localStorage.getItem('dashPage') || 1);
+if (!(page >= 1 && page <= PAGES)) page = 1;
 function showPage(p) {
   page = p;
   localStorage.setItem('dashPage', String(p));
-  $('p1').classList.toggle('off', p !== 1);
-  $('p2').classList.toggle('off', p !== 2);
-  const dots = $('dots').children;
-  dots[0].classList.toggle('on', p === 1);
-  dots[1].classList.toggle('on', p === 2);
+  for (let i = 1; i <= PAGES; i++) {
+    const el = $('p' + i);
+    el.classList.toggle('off', i !== p);
+    el.classList.toggle('before', i < p);
+    el.classList.toggle('after', i > p);
+  }
+  [...$('dots').children].forEach((d, i) => d.classList.toggle('on', i + 1 === p));
 }
-showPage(page === 2 ? 2 : 1);
+showPage(page);
+let swiped = 0;   // 쓸어 넘긴 직후의 누름(click)은 지도 확대로 치지 않는다
+function swipe(dx) { swiped = Date.now(); showPage(Math.max(1, Math.min(PAGES, page + (dx < 0 ? 1 : -1)))); }
 let touch = null;
 document.addEventListener('touchstart', (e) => { const t = e.touches[0]; touch = { x: t.clientX, y: t.clientY }; }, { passive: true });
 document.addEventListener('touchend', (e) => {
   if (!touch) return;
   const t = e.changedTouches[0], dx = t.clientX - touch.x, dy = t.clientY - touch.y;
   touch = null;
-  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) showPage(dx < 0 ? 2 : 1);
+  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) swipe(dx);
 });
 let mouse = null;   // PC 브라우저에서 시험할 때 (마우스 끌기)
 document.addEventListener('mousedown', (e) => { mouse = e.clientX; });
-document.addEventListener('mouseup', (e) => { if (mouse != null && Math.abs(e.clientX - mouse) > 50) showPage(e.clientX < mouse ? 2 : 1); mouse = null; });
-$('dots').addEventListener('click', () => showPage(page === 1 ? 2 : 1));
+document.addEventListener('mouseup', (e) => { if (mouse != null && Math.abs(e.clientX - mouse) > 50) swipe(e.clientX - mouse); mouse = null; });
+$('dots').addEventListener('click', () => showPage(page % PAGES + 1));
+
+// 탭 2 지도 ↔ 탭 3: 작은 지도 자리에서 화면 가득 커지고, 돌아갈 때는 그 자리로 줄어든다
+let zooming = false;
+function zoomRect() {
+  const from = $('mapbox').getBoundingClientRect(), to = $('pages').getBoundingClientRect();
+  const s = Math.max(0.2, Math.min(from.width / to.width, from.height / to.height));
+  return 'translate(' + ((from.left + from.width / 2) - (to.left + to.width / 2)) + 'px,' + ((from.top + from.height / 2) - (to.top + to.height / 2)) + 'px) scale(' + s + ')';
+}
+function zoomMap(open) {
+  if (zooming || Date.now() - swiped < 400) return;
+  const p3 = $('p3');
+  if ((open && page !== 2) || (!open && page !== 3)) return;
+  zooming = true;
+  const start = zoomRect();
+  if (open) {
+    p3.style.transition = 'none'; p3.style.transform = start; p3.style.opacity = '0';
+    showPage(3);
+    void p3.offsetWidth;
+    p3.style.transition = 'transform .38s cubic-bezier(.2,.8,.2,1), opacity .22s ease';
+    p3.style.transform = 'none'; p3.style.opacity = '1';
+  } else {
+    p3.style.transition = 'transform .32s cubic-bezier(.4,0,.6,1), opacity .3s ease';
+    p3.style.transform = start; p3.style.opacity = '0';
+    showPage(2);
+  }
+  setTimeout(() => { p3.style.transition = ''; p3.style.transform = ''; p3.style.opacity = ''; zooming = false; }, 420);
+}
+$('mapbox').addEventListener('click', () => zoomMap(true));
+$('mapbox3').addEventListener('click', () => zoomMap(false));
 
 // ---- 화면 꺼짐 막기 ----
 // 화면 켜짐 유지(Wake Lock)는 https에서만 되므로, 안 되면 소리 없는 영상을 반복 재생해 화면이 꺼지지 않게 한다.
@@ -340,18 +401,25 @@ const FLAGS = {
 function tyreBand(t) { return t < 70 ? '#3B82F6' : t > 95 ? '#EF4444' : '#22C55E'; }
 
 // ---- 트랙 지도 ----
-let track = null;
+let track = null, path = [], heading = null, prevCar = null;
+const maps = [...document.querySelectorAll('.trkmap')];
 function setTrack(t) {
   track = t;
-  const svg = $('map'), g = $('corners');
-  g.innerHTML = '';
-  $('nomap').style.display = t ? 'none' : 'flex';
-  svg.style.display = t ? '' : 'none';
+  path = t ? [...t.d.matchAll(/[ML]([-\d.]+),([-\d.]+)/g)].map((m) => [+m[1], +m[2]]) : [];
+  heading = null; prevCar = null;
+  $('nomap').style.display = t ? 'none' : 'flex'; $('nomap3').style.display = t ? 'none' : 'flex';
   set('cname', t ? t.name : ''); set('cofficial', t ? t.official : ''); set('cfacts', t ? t.facts : '');
+  set('cname3', t ? t.name : ''); set('cfacts3', t ? t.facts : '');
+  for (const svg of maps) drawTrack(svg, t);
+}
+function drawTrack(svg, t) {
+  const g = svg.querySelector('.cn');
+  g.innerHTML = '';
+  svg.style.display = t ? '' : 'none';
   if (!t) return;
   svg.setAttribute('viewBox', '-40 -40 ' + (t.w + 80) + ' ' + (t.h + 80));
-  $('trk0').setAttribute('d', t.d); $('trk1').setAttribute('d', t.d);
-  const s = $('startln');
+  svg.querySelector('.t0').setAttribute('d', t.d); svg.querySelector('.t1').setAttribute('d', t.d);
+  const s = svg.querySelector('.st');
   s.setAttribute('x1', t.start.x1); s.setAttribute('y1', t.start.y1); s.setAttribute('x2', t.start.x2); s.setAttribute('y2', t.start.y2);
   for (const c of t.corners) {
     const ci = document.createElementNS(NS, 'circle');
@@ -441,10 +509,37 @@ function render(f) {
   set('flag', fl ? fl[0] : '깃발 없음');
   fe.style.background = fl ? fl[1] : '#25262C'; fe.style.color = fl ? fl[2] : '#9A9CA5';
 
-  // 지도 위 차 위치
-  const dot = $('cardot');
-  if (track && f.car) { dot.style.display = ''; dot.setAttribute('transform', 'translate(' + f.car[0] + ',' + f.car[1] + ')'); }
-  else dot.style.display = 'none';
+  // 지도 위 차 위치: 가는 방향을 가리키는 파란 화살표
+  const deg = track && f.car ? carHeading(f.car) : 0;
+  for (const svg of maps) {
+    const car = svg.querySelector('.car');
+    if (track && f.car) {
+      car.style.display = '';
+      car.setAttribute('transform', 'translate(' + f.car[0] + ',' + f.car[1] + ')');
+      car.firstElementChild.setAttribute('transform', 'rotate(' + deg.toFixed(1) + ')');
+    } else car.style.display = 'none';
+  }
+}
+
+// 차가 가는 방향(도). 움직이는 동안은 지나온 위치로, 멈춰 있거나 막 나타났을 때는 가장 가까운 트랙 선의 방향으로.
+function carHeading(p) {
+  if (prevCar) {
+    const dx = p[0] - prevCar[0], dy = p[1] - prevCar[1], d = Math.hypot(dx, dy);
+    if (d > 150) prevCar = p;   // 순간 이동(피트로 돌아감 등)
+    else if (d >= 3) {
+      const ux = dx / d, uy = dy / d;
+      if (heading) { const hx = heading[0] * 0.5 + ux * 0.5, hy = heading[1] * 0.5 + uy * 0.5, l = Math.hypot(hx, hy) || 1; heading = [hx / l, hy / l]; }
+      else heading = [ux, uy];
+      prevCar = p;
+    }
+  } else prevCar = p;
+  if (!heading && path.length > 2) {
+    let best = 0, bd = Infinity;
+    path.forEach((q, i) => { const d = (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2; if (d < bd) { bd = d; best = i; } });
+    const a = path[best], b = path[(best + 1) % path.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    return Math.atan2((b[1] - a[1]) / l, (b[0] - a[0]) / l) * 180 / Math.PI;
+  }
+  return heading ? Math.atan2(heading[1], heading[0]) * 180 / Math.PI : 0;
 }
 function set2(el, v) { if (el.textContent !== v) el.textContent = v; }
 function setShift(on) { if (on !== shift) { shift = on; $('root').classList.toggle('flash', on); } }
