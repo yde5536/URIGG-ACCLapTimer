@@ -196,3 +196,26 @@ canvas { display: block; width: 100%; touch-action: pan-y; }
 .cornerpick { display: flex; align-items: center; gap: 6px; }
 .cornerpick .label { margin-right: 4px; }
 .cornerpick select { width: 104px; height: 34px; }
+
+/* ---- 방금 랩 · 비교 요약 (코너 · 시간 · 까닭 한 줄) ---- */
+.fb-sum { font-size: 14px; }
+.fb-item { display: grid; grid-template-columns: 120px 90px 1fr; gap: 12px; align-items: baseline; padding: 10px 4px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.fb-item:last-of-type { border-bottom: 0; }
+.fb-item.click { cursor: pointer; border-radius: 6px; }
+.fb-item.click:hover { background: #1A1E23; }
+.fb-c { font-weight: 600; }
+.fb-t { text-align: right; }
+#dFbList, #cSummary { margin-top: 8px; }
+
+/* ---- 분석 ---- */
+.offrow { grid-template-columns: minmax(0, 1fr) 240px; align-items: start; }
+#aOffMap { height: 420px; }
+@media (max-width: 900px) {
+  .offrow { grid-template-columns: 1fr; }
+  #aOffMap { height: 340px; }
+}
+@media (max-width: 640px) {
+  .fb-item { grid-template-columns: 1fr auto; }
+  .fb-r { grid-column: 1 / -1; color: var(--muted); }
+  nav button { padding: 14px 8px 12px; }
+}

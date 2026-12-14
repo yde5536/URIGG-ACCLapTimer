@@ -55,6 +55,12 @@ public sealed class LapStore
             points INTEGER NOT NULL,
             data   BLOB    NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS lap_offtrack (
+            lap_id INTEGER PRIMARY KEY,
+            pos    REAL NOT NULL,
+            x      REAL NOT NULL,
+            z      REAL NOT NULL
+        );
         """;
 
     // 무효 랩이나 피트 랩은 느리거나(피트) 비정상적으로 빠를 수 있어(코너 컷) 기록 비교에서 뺀다.
@@ -213,6 +219,9 @@ public sealed class LapStore
         if (saveTrace && r.Trace != null && !r.Trace.LooksBroken)
             Exec(c, "INSERT INTO lap_traces (lap_id, points, data) VALUES ($id,$n,$d)",
                 ("$id", id), ("$n", r.Trace.Points), ("$d", r.Trace.Serialize()));
+        if (r.OffTrack is { } o && !r.IsValid)
+            Exec(c, "INSERT INTO lap_offtrack (lap_id, pos, x, z) VALUES ($id,$p,$x,$z)",
+                ("$id", id), ("$p", (double)o.Position), ("$x", (double)o.X), ("$z", (double)o.Z));
         tx.Commit();
         return id;
     }
@@ -226,6 +235,24 @@ public sealed class LapStore
     public LapRow? BestLapWithTrace(string track, string car) =>
         QueryLaps($"WHERE l.track=$t AND l.car_model=$c AND {Clean} AND EXISTS(SELECT 1 FROM lap_traces t WHERE t.lap_id=l.id) ORDER BY l.lap_time_ms LIMIT 1",
             ("$t", track), ("$c", car)).FirstOrDefault();
+
+    /// <summary>이 서킷·차량에서 랩이 무효가 된 위치들 (기록된 것만, 오래된 것부터).</summary>
+    public List<(long LapId, DateTime At, OffTrack Off)> OffTracks(string track, string car)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = """
+            SELECT o.lap_id, l.recorded_at, o.pos, o.x, o.z FROM lap_offtrack o JOIN laps l ON l.id = o.lap_id
+            WHERE l.track=$t AND l.car_model=$c ORDER BY l.recorded_at
+            """;
+        cmd.Parameters.AddWithValue("$t", track);
+        cmd.Parameters.AddWithValue("$c", car);
+        using var r = cmd.ExecuteReader();
+        var list = new List<(long, DateTime, OffTrack)>();
+        while (r.Read())
+            list.Add((r.GetInt64(0), ParseTime(r.GetString(1)), new OffTrack((float)r.GetDouble(2), (float)r.GetDouble(3), (float)r.GetDouble(4))));
+        return list;
+    }
 
     /// <summary>랩 하나.</summary>
     public LapRow? Lap(long id) => QueryLaps("WHERE l.id=$id", ("$id", id)).FirstOrDefault();
@@ -313,6 +340,7 @@ public sealed class LapStore
         using var tx = c.BeginTransaction();
         Exec(c, "DELETE FROM lap_traces WHERE lap_id IN (SELECT id FROM laps WHERE session_id=$s)", ("$s", sessionId));
         Exec(c, "DELETE FROM lap_traces_broken WHERE lap_id IN (SELECT id FROM laps WHERE session_id=$s)", ("$s", sessionId));
+        Exec(c, "DELETE FROM lap_offtrack WHERE lap_id IN (SELECT id FROM laps WHERE session_id=$s)", ("$s", sessionId));
         Exec(c, "DELETE FROM laps WHERE session_id=$s", ("$s", sessionId));
         Exec(c, "DELETE FROM sessions WHERE id=$s", ("$s", sessionId));
         tx.Commit();

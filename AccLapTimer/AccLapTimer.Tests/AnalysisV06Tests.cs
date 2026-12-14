@@ -49,7 +49,7 @@ public class AnalysisV06Tests : IDisposable
     /// 1000m × 600m 둥근 직사각형. 코너(반지름 60m)에서는 cornerKmh, 직선은 250km/h.
     /// 코너 시작 brakeM 앞부터 브레이크를 밟는다.
     /// </summary>
-    private static LapTrace Rect(float cornerKmh, double brakeM)
+    internal static LapTrace Rect(float cornerKmh, double brakeM)
     {
         var path = new List<(double X, double Z, bool Corner)>();
         const double r = 60, w = 1000, h = 600;

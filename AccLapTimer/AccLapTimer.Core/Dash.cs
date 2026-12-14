@@ -151,7 +151,22 @@ public static class DashFrame
             air = (int)Math.Round(t.AirTemp), road = (int)Math.Round(t.RoadTemp),
             grip = AccLayout.GripName(t.Grip), rain = Math.Round(t.Rain, 2), flag = AccLayout.FlagName(t.Flag),
             car,
+            timing = Timing(tv),
         });
+    }
+
+    /// <summary>타이밍 위젯과 같은 내용 (대시보드 타이밍 탭).</summary>
+    private static object? Timing(TimingView? v)
+    {
+        if (v == null || !v.Driving) return null;
+        string P(Core.Pace p) => p switch { Core.Pace.Purple => "purple", Core.Pace.Green => "green", Core.Pace.Yellow => "yellow", _ => "" };
+        return new
+        {
+            pos = v.RacePosition, driver = v.Driver, car = v.Car, wet = v.Tyre.Contains("wet", StringComparison.OrdinalIgnoreCase), tyre = v.Tyre.Length > 0,
+            running = v.Running, time = v.TimeMs, valid = v.LapValid, lapPace = P(v.LapPace),
+            delta = v.DeltaMs is float d ? (int?)Math.Round(d) : null, target = v.TargetMs, targetLabel = v.TargetLabel,
+            sectors = Enumerable.Range(0, 3).Select(i => v.Sectors[i] == null ? "" : P(v.SectorPace[i]) is { Length: > 0 } c ? c : "done"),
+        };
     }
 
     private static string Pace(Core.Pace p) => p switch { Core.Pace.Purple => "purple", Core.Pace.Green => "green", Core.Pace.Yellow => "yellow", _ => "done" };

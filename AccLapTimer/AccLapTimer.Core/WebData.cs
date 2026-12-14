@@ -1,4 +1,4 @@
-namespace AccLapTimer.Core;
+﻿namespace AccLapTimer.Core;
 
 /// <summary>
 /// 앱 화면(웹)에 보내는 JSON. 계산은 모두 여기(C#)에서 하고, 화면은 받은 값을 그리기만 한다.
@@ -66,7 +66,30 @@ public static class WebData
             pb = pb == null ? null : new { ms = pb.LapTimeMs, at = pb.RecordedAt.ToString("yyyy-MM-dd HH:mm") },
             best = best?.LapTimeMs, bestLap = best?.LapNumber, ideal, idealMini = mini, bestSectors = st.BestSectors,
             laps = laps.Select(l => Lap(l, now)),
+            feedback = laps.Count > 0 ? Feedback(store, laps.MaxBy(l => l.Id)!) : null,
         });
+    }
+
+    /// <summary>
+    /// 방금 랩 피드백: 개인 최고(주행 기록이 있는 정상 랩)와 비교해 어느 코너에서 얼마나, 왜 잃었는지.
+    /// 방금 랩이 새 개인 최고면 이전 개인 최고와 비교해 어디서 줄였는지. 피트 랩이나 주행 기록이 없는 랩은 null.
+    /// </summary>
+    private static object? Feedback(LapStore store, LapRow l)
+    {
+        if (l.IsPit || !l.HasTrace || store.LoadTrace(l.Id) is not { } mine) return null;
+        var refRow = store.LapsWithTrace(l.Track, l.Car).Where(x => x.IsClean && x.Id != l.Id).MinBy(x => x.LapTimeMs);
+        if (refRow == null || store.LoadTrace(refRow.Id) is not { } other || other.Points != mine.Points) return null;
+        bool newPb = l.IsClean && l.LapTimeMs < refRow.LapTimeMs;
+        var corners = Corners.Detect(other);
+        // 잃은 쪽을 a로 넣는다: 방금 랩이 느리면 방금 랩, 새 개인 최고면 이전 최고
+        var (slow, fast) = newPb ? (other, mine) : (mine, other);
+        var items = Coach.WhereLost(slow, fast, CornerCompare.Compare(slow, fast, corners));
+        return new
+        {
+            lap = l.LapNumber, ms = l.LapTimeMs, valid = l.IsValid, newPb,
+            vs = newPb ? "이전 개인 최고" : "개인 최고", refMs = refRow.LapTimeMs, diff = l.LapTimeMs - refRow.LapTimeMs,
+            items = items.Select(i => new { n = i.Corner, left = i.Left, ms = R(i.LostMs, 0), reasons = i.Reasons }),
+        };
     }
 
     /// <summary>기록 탭.</summary>
@@ -111,7 +134,19 @@ public static class WebData
         var now = DateTime.Now;
         var laps = store.SessionLaps(id);
         var st = Core.Stats.Summarize(laps);
-        return J(new { stats = Stats(st), laps = laps.Select(l => Lap(l, now)) });
+        // 코너별 꾸준함: 주행 기록이 있는 정상 랩 3개 이상일 때, 그중 가장 빠른 랩으로 코너를 찾는다
+        var traced = laps.Where(l => l.IsClean && l.HasTrace).OrderBy(l => l.LapTimeMs)
+            .Select(l => store.LoadTrace(l.Id)).OfType<LapTrace>().ToList();
+        var spread = traced.Count >= 3 ? Coach.Consistency(traced, traced[0]) : [];
+        return J(new
+        {
+            stats = Stats(st), laps = laps.Select(l => Lap(l, now)), spreadLaps = traced.Count,
+            spread = spread.Select(c => new
+            {
+                n = c.Corner, left = c.Left, laps = c.Laps, best = R(c.BestMs, 0), mean = R(c.MeanMs, 0), sd = R(c.SdMs, 0),
+                brakeSd = c.BrakeSdM is double b ? R(b, 1) : (double?)null, minSd = R(c.MinSpeedSd, 1),
+            }),
+        });
     }
 
     /// <summary>비교 탭의 고를 거리: 주행 기록이 있는 랩(최근 순)과 그 랩들이 있는 세션.</summary>
@@ -125,6 +160,60 @@ public static class WebData
             laps = laps.Select(l => Lap(l, now)),
             sessions = store.Sessions(track, car).Where(s => ids.Contains(s.Id)).Select(s => Session(s, now)),
         });
+    }
+
+    /// <summary>
+    /// 분석 탭 (서킷·차량 하나):
+    /// days = 날짜별 최고와 빠른 5랩 평균 (정상 랩), potential = 베스트 랩이 코너별 최고보다 느린 만큼,
+    /// offtrack = 랩이 무효가 된 위치와 코너별 횟수 (지도는 주행 기록이 있는 가장 빠른 랩으로 그린다).
+    /// </summary>
+    public static string Analysis(LapStore store, string track, string car)
+    {
+        var now = DateTime.Now;
+        var laps = store.Laps(track, car, includeInvalid: true);
+        var clean = laps.Where(l => l.IsClean).ToList();
+        var days = clean.GroupBy(l => l.RecordedAt.Date).OrderBy(g => g.Key).Select(g =>
+        {
+            var top = g.Select(l => l.LapTimeMs).Order().Take(5).ToList();
+            return new { date = g.Key.ToString("yyyy-MM-dd"), label = g.Key.ToString("M/d"), best = top[0], top5 = (int)Math.Round(top.Average()), topN = top.Count, laps = g.Count() };
+        }).ToList();
+
+        var traced = store.LapsWithTrace(track, car).Where(l => l.IsClean)
+            .Select(l => (Row: l, Trace: store.LoadTrace(l.Id))).Where(x => x.Trace != null).Select(x => (x.Row, Trace: x.Trace!)).ToList();
+        var best = traced.MinBy(x => x.Row.LapTimeMs);
+        object? potential = null, offtrack = null;
+        if (best.Trace != null)
+        {
+            var byId = traced.ToDictionary(x => x.Row.Id, x => x.Row);
+            var gains = Coach.Potential(best.Trace, traced.Select(x => (x.Row.Id, x.Trace)).ToList());
+            int? ideal = Core.Stats.MiniSectorIdeal(traced.Select(x => x.Trace).ToList());
+            potential = new
+            {
+                best = new { ms = best.Row.LapTimeMs, when = Format.When(best.Row.RecordedAt, now), lap = best.Row.LapNumber },
+                ideal, laps = traced.Count, total = R(gains.Sum(g => g.GainMs), 0),
+                items = gains.Select(g => new
+                {
+                    n = g.Corner, left = g.Left, mine = R(g.BestLapMs, 0), top = R(g.BestMs, 0), gain = R(g.GainMs, 0),
+                    from = byId.TryGetValue(g.FromLapId, out var f) ? new { lap = f.LapNumber, when = Format.When(f.RecordedAt, now), self = f.Id == best.Row.Id } : null,
+                }),
+            };
+
+            var t = best.Trace;
+            var corners = Corners.Detect(t);
+            var ranges = CornerCompare.Compare(t, t, corners);
+            var offs = store.OffTracks(track, car);
+            int step = Math.Max(1, t.Points / 400);
+            offtrack = new
+            {
+                x = Enumerable.Range(0, t.Points).Where(i => i % step == 0).Select(i => R(t.X[i], 1)),
+                z = Enumerable.Range(0, t.Points).Where(i => i % step == 0).Select(i => R(t.Z[i], 1)),
+                corners = corners.Select(c => new { n = c.Number, x = R(t.X[c.Apex], 1), z = R(t.Z[c.Apex], 1) }),
+                points = offs.Select(o => new { x = R(o.Off.X, 1), z = R(o.Off.Z, 1), n = Coach.CornerAt(o.Off.Position, ranges, t.Points), when = Format.When(o.At, now) }),
+                invalid = laps.Count(l => !l.IsValid),
+                since = offs.Count > 0 ? offs[0].At.ToString("yyyy-MM-dd") : null,
+            };
+        }
+        return J(new { days, potential, offtrack, cleanLaps = clean.Count });
     }
 
     /// <summary>두 랩 비교: 주행 기록 두 개, 도미넌스, 섹터 경계, 코너와 코너별 비교, 서킷 머리글.</summary>
@@ -146,6 +235,9 @@ public static class WebData
         var corners = Corners.Detect(ta);
         var diffs = CornerCompare.Compare(ta, tb, corners);
         var info = Format.Circuit(la.Track);
+        bool aSlow = la.LapTimeMs > lb.LapTimeMs;
+        var lost = aId == bId || la.LapTimeMs == lb.LapTimeMs ? []
+            : aSlow ? Coach.WhereLost(ta, tb, diffs) : Coach.WhereLost(tb, ta, CornerCompare.Compare(tb, ta, corners));
         object Trace(LapTrace t) => new
         {
             time = t.Time.Select(v => (int)Math.Round(v)), x = t.X.Select(v => R(v, 1)), z = t.Z.Select(v => R(v, 1)),
@@ -162,6 +254,11 @@ public static class WebData
                 n = d.Corner.Number, left = d.Corner.Left, minA = R(d.MinSpeedA, 1), minB = R(d.MinSpeedB, 1),
                 deltaMs = R(d.DeltaMs, 1), brakeLaterM = d.BrakeLaterM is double m ? R(m, 1) : (double?)null,
             }),
+            summary = new
+            {
+                slow = aSlow ? "A" : "B",
+                items = lost.Select(i => new { n = i.Corner, left = i.Left, ms = R(i.LostMs, 0), reasons = i.Reasons }),
+            },
             lengthM = R(Corners.LengthM(ta), 1),
             circuit = new { name = Format.Track(la.Track), official = info?.Official ?? "", country = info?.Country ?? "" },
         });

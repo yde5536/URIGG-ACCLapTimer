@@ -93,7 +93,7 @@ public static class CornerCompare
     /// 구간 안에서 처음 브레이크를 밟은 위치 (칸 번호, 칸 사이는 보간한 소수). 밟지 않았으면 null.
     /// 칸 간격이 몇 m라 그대로 쓰면 차이가 칸 단위(약 6m)로만 나와서 보간한다.
     /// </summary>
-    private static double? BrakeStart(LapTrace t, int from, int apex)
+    internal static double? BrakeStart(LapTrace t, int from, int apex)
     {
         for (int i = from; i <= apex && i < t.Points; i++)
         {

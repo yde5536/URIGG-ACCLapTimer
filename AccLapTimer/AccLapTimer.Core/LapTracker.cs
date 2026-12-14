@@ -19,7 +19,10 @@ public sealed record Sample(
 public sealed record LapRecord(
     DateTime RecordedAt, string Track, string Car, string Session, string Player,
     int LapNumber, int LapTimeMs, int[]? SectorsMs, bool IsValid, bool IsPitLap,
-    LapTrace? Trace, int SessionGeneration);
+    LapTrace? Trace, int SessionGeneration, OffTrack? OffTrack = null);
+
+/// <summary>랩이 무효가 된 순간의 위치 (트랙 이탈 지점): 진행률과 게임 좌표.</summary>
+public sealed record OffTrack(float Position, float X, float Z);
 
 /// <summary>
 /// 랩 완주 감지 상태 머신. 파이썬 버전(lap_tracker.py)을 옮긴 것으로, 판정 규칙은 같다.
@@ -44,7 +47,7 @@ public sealed class LapTracker
         public int LapNumber; public bool IsValid; public bool IsPit; public List<int> Splits = [];
         public bool Complete; public string Track = "", Car = "", Session = "", Player = "";
         public int SectorCount; public int PrevLastTime; public double Deadline; public int LatestLastTime;
-        public List<TraceSample> Trace = []; public int Generation;
+        public List<TraceSample> Trace = []; public int Generation; public OffTrack? Off;
     }
 
     private (string, string, string)? _key;   // (서킷, 차량, 세션) — 바뀌면 다른 세션
@@ -52,6 +55,7 @@ public sealed class LapTracker
     private bool _lapValid = true, _lapPit, _observedFromStart;
     private List<int> _splits = [];           // 현재 랩의 누적 스플릿(ms): [S1 끝, S2 끝, ...]
     private List<TraceSample> _trace = [];    // 현재 랩의 주행 기록 (위치·속도)
+    private OffTrack? _off;                    // 현재 랩이 무효가 된 위치
     private Pending? _pending;
 
     /// <summary>세션이 새로 시작될 때마다 1씩 는다. 저장할 때 세션 행을 나누는 데 쓴다.</summary>
@@ -73,7 +77,7 @@ public sealed class LapTracker
         _key = null;
         _prevCompleted = _prevSector = _prevCurrentTime = _prevLastTime = 0;
         _lapValid = true; _lapPit = false; _observedFromStart = false;
-        _splits = []; _trace = []; _pending = null;
+        _splits = []; _trace = []; _pending = null; _off = null;
     }
 
     public List<LapRecord> Update(Sample s, double now)
@@ -125,7 +129,7 @@ public sealed class LapTracker
                 LapNumber = s.CompletedLaps, IsValid = _lapValid, IsPit = _lapPit, Splits = [.. _splits],
                 Complete = _observedFromStart, Track = s.Track, Car = s.Car, Session = s.Session, Player = s.Player,
                 SectorCount = s.SectorCount, PrevLastTime = _prevLastTime, Deadline = now + PendingTimeout,
-                LatestLastTime = s.LastTimeMs, Trace = _trace, Generation = SessionGeneration,
+                LatestLastTime = s.LastTimeMs, Trace = _trace, Generation = SessionGeneration, Off = _off,
             };
             if (s.LastTimeMs != _prevLastTime)
             {
@@ -138,12 +142,18 @@ public sealed class LapTracker
             _lapPit = s.InPitLane;
             _splits = [];
             _trace = [];
+            _off = null;
             _observedFromStart = true;
         }
         else
         {
             // isValidLap은 "현재 랩" 상태만 보여 준다. 랩 도중 한 번이라도 0이면 그 랩 전체가 무효.
-            if (s.CurrentTimeMs >= ValidFlagGraceMs && !s.IsValidLap) _lapValid = false;
+            if (s.CurrentTimeMs >= ValidFlagGraceMs && !s.IsValidLap)
+            {
+                // 무효가 된 첫 순간의 위치를 남긴다 (트랙 이탈이 잦은 곳을 지도에 보여 주려고)
+                if (_lapValid && _observedFromStart && (s.X != 0 || s.Z != 0)) _off = new OffTrack(s.Position, s.X, s.Z);
+                _lapValid = false;
+            }
             // 피트 레인을 한 번이라도 지난 랩은 아웃/인 랩이라 기록 비교에서 뺀다.
             if (s.InPitLane) _lapPit = true;
         }
@@ -182,6 +192,7 @@ public sealed class LapTracker
         _lapValid = s.IsValidLap || s.CurrentTimeMs < ValidFlagGraceMs;
         _splits = [];
         _trace = [];
+        _off = null;
     }
 
     /// <summary>
@@ -225,6 +236,6 @@ public sealed class LapTracker
         }
         var trace = p.Complete ? LapTrace.Build(p.Trace, lapTimeMs) : null;
         return new LapRecord(DateTime.Now, p.Track, p.Car, p.Session, p.Player, p.LapNumber, lapTimeMs,
-            sectors, p.IsValid, p.IsPit, trace, p.Generation);
+            sectors, p.IsValid, p.IsPit, trace, p.Generation, p.IsValid ? null : p.Off);
     }
 }

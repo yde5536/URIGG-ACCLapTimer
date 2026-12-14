@@ -56,6 +56,7 @@ public sealed class WebApi(AppServices svc, MainWindow win)
             "/api/session" => WebData.SessionDetail(store, Id("id")),
             "/api/comparelist" => WebData.CompareList(store, r.Q("track"), r.Q("car")),
             "/api/compare" => WebData.Compare(store, Id("a"), Id("b")),
+            "/api/analysis" => WebData.Analysis(store, r.Q("track"), r.Q("car")),
             "/api/settings" => SettingsJson(r.Remote),
             _ => throw new InvalidOperationException("없는 주소입니다."),
         };

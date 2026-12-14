@@ -38,7 +38,27 @@ body{color:#F4F4F6;font-family:'Noto Sans KR',system-ui,sans-serif}
 .page.off{opacity:0;visibility:hidden;pointer-events:none;transition:transform .28s ease,opacity .28s ease,visibility 0s .28s}
 #p1{grid-template-columns:1fr .9fr 1fr}
 #p2{grid-template-columns:1.9fr 1fr}
-#p3{grid-template-columns:1fr}
+#p4{grid-template-columns:1fr}
+/* 탭 3 타이밍: PC 타이밍 위젯(중계 화면 퀄리파잉 그래픽)과 같은 모양을 크게 */
+#p3{display:flex;align-items:center;justify-content:center}
+#p3>div{width:100%;max-width:calc(196*var(--u))}
+.tw{width:100%;border-radius:calc(.8*var(--u));overflow:hidden;box-shadow:0 calc(.6*var(--u)) calc(3*var(--u)) rgba(0,0,0,.6)}
+.tw-head{height:calc(15*var(--u));background:#1B1C21;display:flex;align-items:center}
+.tw-pos{width:calc(15*var(--u));height:100%;display:flex;align-items:center;justify-content:center;background:#3B3D44;font-size:calc(8*var(--u));font-weight:700}
+.tw-pos.leader{background:#E10600}
+.tw-name{flex:1;min-width:0;padding:0 calc(3*var(--u)) 0 calc(5*var(--u));font-size:calc(8*var(--u));font-weight:700;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tw-tyre{padding-right:calc(5*var(--u));font-size:calc(8*var(--u));font-weight:700;color:#E8002D}
+.tw-team{height:calc(1*var(--u));background:#4C9AFF}
+.tw-body{height:calc(30*var(--u));background:#25262C;display:flex;align-items:center;gap:calc(4*var(--u));padding:0 calc(6*var(--u)) 0 calc(8*var(--u))}
+.tw-time{flex:1;font-size:calc(20*var(--u));font-weight:700}
+.tw-delta{font-size:calc(9*var(--u));font-weight:700;padding:calc(.4*var(--u)) calc(2.4*var(--u));border-radius:calc(.6*var(--u));display:none}
+.tw-target{text-align:right}
+.tw-target .v{font-size:calc(9*var(--u));font-weight:700}
+.tw-target .l{font-size:calc(5.4*var(--u));font-weight:600;color:#D4D5D9}
+.tw-secs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:#25262C}
+.tw-sec .n{text-align:center;font-size:calc(6*var(--u));font-weight:700;color:#8E9097;margin-bottom:calc(1.2*var(--u))}
+.tw-sec .bar{height:calc(1.8*var(--u));background:#3A3C43;margin:0 1px}
+.tw-note{margin-top:calc(3*var(--u));text-align:center;font-size:calc(3.4*var(--u));color:#9A9CA5}
 .page.off.before{transform:translateX(-6%)}
 .page.off.after{transform:translateX(6%)}
 #mapbox{cursor:zoom-in}
@@ -213,8 +233,21 @@ body{color:#F4F4F6;font-family:'Noto Sans KR',system-ui,sans-serif}
     </div>
   </div>
 
-  <!-- 탭 3: 지도만 크게 -->
   <div class="page off after" id="p3">
+    <div>
+      <div class="tw">
+        <div class="tw-head"><div class="tw-pos" id="twPos"></div><div class="tw-name num" id="twName">DRIVER</div><div class="tw-tyre num" id="twTyre"></div></div>
+        <div class="tw-team" id="twTeam"></div>
+        <div class="tw-body"><div class="tw-time num" id="twTime">—</div><div class="tw-delta num" id="twDelta"></div>
+          <div class="tw-target"><div class="v num" id="twTarget"></div><div class="l" id="twTargetL"></div></div></div>
+        <div class="tw-secs" id="twSecs"></div>
+      </div>
+      <div class="tw-note" id="twNote"></div>
+    </div>
+  </div>
+
+  <!-- 탭 4: 지도만 크게 (탭 2의 지도를 누르면) -->
+  <div class="page off after" id="p4">
     <div id="mapbox3">
       <svg id="map3" class="trkmap" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
         <path class="t0" fill="none" stroke="#3A3D46" stroke-width="30" stroke-linejoin="round"></path>
@@ -282,25 +315,29 @@ for (let i = 0; i < 3; i++) {
 }
 
 // ---- 탭 전환 (스와이프 · 점 누르기) ----
-// 탭 1 주행 · 탭 2 트랙 · 탭 3 지도만 크게. 옆으로 쓸면 옆 탭, 탭 2의 지도를 누르면 확대되며 탭 3으로, 탭 3을 누르면 다시 탭 2로.
-const PAGES = 3;
+// 탭 1 주행 · 탭 2 트랙 · 탭 3 타이밍은 옆으로 쓸어 넘긴다. 탭 2의 지도를 누르면 확대되며 탭 4(지도만 크게)로, 탭 4를 누르거나 쓸면 다시 탭 2로.
+const PAGES = 3;         // 쓸어서 넘기는 탭: 주행 · 트랙 · 타이밍. 탭 4(지도만 크게)는 트랙 탭의 지도를 눌러서만 간다
+const ALL = 4;
 let page = Number(new URLSearchParams(location.search).get('page') || localStorage.getItem('dashPage') || 1);
-if (!(page >= 1 && page <= PAGES)) page = 1;
+if (!(page >= 1 && page <= ALL)) page = 1;
 function showPage(p) {
   page = p;
   localStorage.setItem('dashPage', String(p));
-  for (let i = 1; i <= PAGES; i++) {
+  for (let i = 1; i <= ALL; i++) {
     const el = $('p' + i);
     el.classList.toggle('off', i !== p);
     el.classList.toggle('before', i < p);
     el.classList.toggle('after', i > p);
   }
-  [...$('dots').children].forEach((d, i) => d.classList.toggle('on', i + 1 === p));
-  $('frame').classList.toggle('maponly', p === 3);   // 지도 탭: 아래 숫자 줄(TC·ABS·연료 등)을 숨기고 지도를 크게
+  [...$('dots').children].forEach((d, i) => d.classList.toggle('on', i + 1 === (p === 4 ? 2 : p)));
+  $('frame').classList.toggle('maponly', p === 4);   // 지도 탭: 아래 숫자 줄(TC·ABS·연료 등)을 숨기고 지도를 크게
 }
 showPage(page);
 let swiped = 0;   // 쓸어 넘긴 직후의 누름(click)은 지도 확대로 치지 않는다
-function swipe(dx) { swiped = Date.now(); showPage(Math.max(1, Math.min(PAGES, page + (dx < 0 ? 1 : -1)))); }
+function swipe(dx) {
+  if (page === 4) { zoomMap(false); swiped = Date.now(); return; }   // 지도 탭에서 쓸면 트랙 탭으로 돌아간다
+  swiped = Date.now(); showPage(Math.max(1, Math.min(PAGES, page + (dx < 0 ? 1 : -1))));
+}
 let touch = null;
 document.addEventListener('touchstart', (e) => { const t = e.touches[0]; touch = { x: t.clientX, y: t.clientY }; }, { passive: true });
 document.addEventListener('touchend', (e) => {
@@ -312,25 +349,25 @@ document.addEventListener('touchend', (e) => {
 let mouse = null;   // PC 브라우저에서 시험할 때 (마우스 끌기)
 document.addEventListener('mousedown', (e) => { mouse = e.clientX; });
 document.addEventListener('mouseup', (e) => { if (mouse != null && Math.abs(e.clientX - mouse) > 50) swipe(e.clientX - mouse); mouse = null; });
-$('dots').addEventListener('click', () => showPage(page % PAGES + 1));
+$('dots').addEventListener('click', () => { if (page === 4) zoomMap(false); else showPage(page % PAGES + 1); });
 
-// 탭 2 지도 ↔ 탭 3: 작은 지도 자리에서 화면 가득 커지고, 돌아갈 때는 그 자리로 줄어든다
+// 탭 2 지도 ↔ 탭 4: 작은 지도 자리에서 화면 가득 커지고, 돌아갈 때는 그 자리로 줄어든다
 let zooming = false;
 function zoomRect(from, to) {
   const s = Math.max(0.2, Math.min(from.width / to.width, from.height / to.height));
   return 'translate(' + ((from.left + from.width / 2) - (to.left + to.width / 2)) + 'px,' + ((from.top + from.height / 2) - (to.top + to.height / 2)) + 'px) scale(' + s + ')';
 }
 function zoomMap(open) {
-  if (zooming || Date.now() - swiped < 400) return;
-  const p3 = $('p3');
-  if ((open && page !== 2) || (!open && page !== 3)) return;
+  if (zooming || (open && Date.now() - swiped < 400)) return;
+  const p3 = $('p4');
+  if ((open && page !== 2) || (!open && page !== 4)) return;
   zooming = true;
   // 탭 3에서는 아래 숫자 줄이 사라져 지도 자리가 커지므로, 바뀐 뒤의 크기로 계산한다
   const box = () => $('mapbox').getBoundingClientRect(), area = () => $('pages').getBoundingClientRect();
   if (open) {
     const from = box();
     p3.style.transition = 'none'; p3.style.opacity = '0';
-    showPage(3);
+    showPage(4);
     p3.style.transform = zoomRect(from, area());
     void p3.offsetWidth;
     p3.style.transition = 'transform .38s cubic-bezier(.2,.8,.2,1), opacity .22s ease';
@@ -446,7 +483,7 @@ function render(f) {
   const live = f.state === 'live' || f.state === 'pause';
   const msg = { wait: ['ACC 대기 중', '게임을 켜면 자동으로 연결됩니다'], menu: ['메뉴', '주행을 시작하면 값이 나옵니다'], replay: ['리플레이', '주행을 시작하면 값이 나옵니다'] }[f.state];
   $('banner').style.display = msg ? 'block' : 'none';
-  if (msg) { set('bannerT', msg[0]); set('bannerS', msg[1]); setShift(false); leds.forEach((l) => { l.style.background = '#1E1F24'; l.style.boxShadow = 'none'; }); return; }
+  if (msg) { renderTiming(null, msg[0]); set('bannerT', msg[0]); set('bannerS', msg[1]); setShift(false); leds.forEach((l) => { l.style.background = '#1E1F24'; l.style.boxShadow = 'none'; }); return; }
   if (!live) return;
 
   // 변속 표시등: 최대 rpm의 72%부터 켜지기 시작해 96%에서 모두 파랗게 깜빡인다
@@ -501,6 +538,8 @@ function render(f) {
     secEls[i].bar.style.background = s.pace ? c : '#25262C';
   });
 
+  renderTiming(f.timing, '');
+
   // 보조 장치 · 연료
   set('tc', String(f.tc)); set('tcc', String(f.tcCut)); set('abs', String(f.abs));
   set('bb', f.bb > 0 ? f.bb.toFixed(1) : '—'); set('emap', String(f.map));
@@ -546,6 +585,52 @@ function carHeading(p) {
   }
   return heading ? Math.atan2(heading[1], heading[0]) * 180 / Math.PI : 0;
 }
+// ---- 타이밍 탭 ----
+const TW = { purple: '#B138DD', green: '#1ED760', yellow: '#FFD12E', off: '#8E9097', offBar: '#3A3C43', white: '#F4F4F6', sub: '#D4D5D9', softRed: '#F0A6A6' };
+const twSecs = [0, 1, 2].map((i) => {
+  const el = document.createElement('div');
+  el.className = 'tw-sec';
+  el.innerHTML = '<div class="n num">S' + (i + 1) + '</div><div class="bar"></div>';
+  $('twSecs').appendChild(el);
+  return { n: el.querySelector('.n'), bar: el.querySelector('.bar') };
+});
+function teamColor(car) {
+  const c = (car || '').toLowerCase();
+  const list = [['ferrari', '#DC0000'], ['mclaren', '#FF8000'], ['porsche', '#D5001C'], ['bmw', '#1C69D4'], ['mercedes', '#00A19C'],
+    ['lamborghini', '#DDB321'], ['audi', '#BB0A30'], ['amr', '#00665E'], ['aston', '#00665E'], ['ford', '#1B4F9C'], ['honda', '#E40521'],
+    ['lexus', '#9AA0A6'], ['bentley', '#2E5E4E'], ['nissan', '#C3002F'], ['alpine', '#0090FF'], ['chevrolet', '#D1A33B'], ['maserati', '#0C2340'], ['ktm', '#FF6600']];
+  const hit = list.find(([k]) => c.startsWith(k));
+  return hit ? hit[1] : '#4C9AFF';
+}
+function renderTiming(t, note) {
+  set('twNote', note || '');
+  if (!t) {
+    set('twPos', ''); set('twTyre', ''); set('twTime', '—'); $('twTime').style.color = TW.off;
+    $('twDelta').style.display = 'none'; set('twTarget', ''); set('twTargetL', '');
+    twSecs.forEach((x) => { x.n.style.color = TW.off; x.bar.style.background = TW.offBar; });
+    return;
+  }
+  set('twPos', t.pos > 0 ? String(t.pos) : '');
+  $('twPos').classList.toggle('leader', t.pos === 1);
+  set('twName', (t.driver || 'DRIVER').toUpperCase());
+  set('twTyre', t.tyre ? (t.wet ? 'W' : 'S') : '');
+  $('twTyre').style.color = t.wet ? '#2F7DFF' : '#E8002D';
+  $('twTeam').style.background = teamColor(t.car);
+  set('twTarget', t.target != null ? lapTime(t.target) : '');
+  set('twTargetL', t.targetLabel || '');
+  const dl = $('twDelta');
+  if (t.delta != null) { dl.style.display = 'block'; set('twDelta', deltaText(t.delta)); dl.style.background = t.delta <= 0 ? '#14A44D' : '#D63A3A'; }
+  else dl.style.display = 'none';
+  const time = $('twTime');
+  if (t.running) { set('twTime', lapTimeShort(t.time)); time.style.color = t.valid ? TW.white : TW.softRed; }
+  else { set('twTime', lapTime(t.time)); time.style.color = !t.valid ? TW.softRed : TW[t.lapPace] || TW.white; }
+  t.sectors.forEach((st, i) => {
+    const c = TW[st];
+    twSecs[i].n.style.color = c || (st === 'done' ? TW.white : TW.off);
+    twSecs[i].bar.style.background = c || (st === 'done' ? TW.sub : TW.offBar);
+  });
+}
+
 function set2(el, v) { if (el.textContent !== v) el.textContent = v; }
 function setShift(on) { if (on !== shift) { shift = on; $('root').classList.toggle('flash', on); } }
 
