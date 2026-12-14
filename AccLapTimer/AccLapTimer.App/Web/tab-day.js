@@ -33,9 +33,16 @@ tabs.analysis = (() => {
     </div>`);
   const sel = $('#aCombo', el), off = new OffMap($('#aOffMap', el)), trendChart = new TrendChart($('#aTrend', el));
   trendChart.timeLabels = true; trendChart.bestLabel = '이날 최고';
-  // 세션마다: 비교하기 · 삭제 (삭제는 PC에서만)
+  // 세션마다: 한 줄로 접혀 있고 줄을 누르면 랩 표가 펼쳐진다. 버튼은 비교하기 · 삭제 (삭제는 PC에서만)
+  const openSess = new Set();   // 펼친 세션 (새 랩이 들어와 다시 그려도 유지)
   $('#aSess', el).addEventListener('click', async e => {
-    const b = e.target.closest('button[data-sid]'); if (!b) return;
+    const b = e.target.closest('button[data-sid]');
+    if (!b) {
+      const s = e.target.closest('.sess-head')?.parentElement; if (!s) return;
+      const open = s.classList.toggle('open'), key = s.dataset.key;
+      open ? openSess.add(key) : openSess.delete(key);
+      return;
+    }
     const id = +b.dataset.sid;
     if (b.dataset.act === 'cmp') { tabs.compare.preselect({ id, track: picked.track, car: picked.car }); show('compare'); return; }
     if (!confirm(`${b.dataset.title} 세션과 랩 ${b.dataset.n}개를 지울까요?\n지운 기록은 되돌릴 수 없습니다.`)) return;
@@ -90,7 +97,8 @@ tabs.analysis = (() => {
       const title = `${hm(f.at)} ${f.session}`;
       const btns = g.id == null ? '' : `<div class="btns"><button class="btn sm" data-act="cmp" data-sid="${g.id}">이 세션 랩 비교</button>` +
         (PC ? `<button class="btn sm danger" data-act="del" data-sid="${g.id}" data-n="${g.laps.length}" data-title="${esc(title)}">세션 삭제</button>` : '') + '</div>';
-      return `<div class="sess"><div class="sess-head"><div><b>${esc(title)}</b> <span class="muted">· 랩 ${g.laps.length} · 유효 ${clean.length}${best != null ? ` · 최고 <span class="mono purple">${lap(best)}</span>` : ''}</span></div>${btns}</div><div class="sess-tbl" data-k="${k}"></div></div>`;
+      const key = `${t.date}|${g.id ?? k}`, open = openSess.has(key) || groups.length === 1;
+      return `<div class="sess${open ? ' open' : ''}" data-key="${key}"><div class="sess-head"><div><i class="sess-arrow">▸</i><b>${esc(title)}</b> <span class="muted">· 랩 ${g.laps.length} · 유효 ${clean.length}${best != null ? ` · 최고 <span class="mono purple">${lap(best)}</span>` : ''}</span></div>${btns}</div><div class="sess-tbl" data-k="${k}"></div></div>`;
     }).join('');
     groups.forEach((g, k) => putTable($(`.sess-tbl[data-k="${k}"]`, box), [{ t: '시각' }, ...LAP_COLS],
       g.laps.map(l => ({ cells: [{ v: l.at.slice(11), cls: 'muted' }, ...lapCells(l, t.best, bs)] }))));

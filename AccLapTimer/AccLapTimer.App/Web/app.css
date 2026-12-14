@@ -226,6 +226,13 @@ canvas { display: block; width: 100%; touch-action: pan-y; }
 .sess { margin-top: 18px; }
 .sess-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 0 6px; border-top: 1px solid var(--line); }
 .sess-head .btns { display: flex; gap: 6px; }
+.sess-head { cursor: pointer; border-radius: 6px; }
+.sess-head:hover b { color: #fff; }
+.sess-arrow { display: inline-block; width: 20px; font-size: 15px; font-style: normal; color: var(--muted); transition: transform .15s; }
+.sess.open .sess-arrow { transform: rotate(90deg); }
+.sess:not(.open) .sess-tbl { display: none; }
+.sess:not(.open) { margin-top: 0; }
+.sess.open { margin-bottom: 10px; }
 .offtable { margin-top: 12px; max-width: 420px; }
 .adate-note { font-family: var(--sans); font-size: 14px; color: var(--muted); margin-left: 14px; vertical-align: middle; }
 .daytop { grid-template-columns: 400px minmax(0, 1fr); align-items: stretch; }
