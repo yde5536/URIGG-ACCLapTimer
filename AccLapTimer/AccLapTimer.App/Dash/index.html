@@ -42,6 +42,8 @@ body{color:#F4F4F6;font-family:'Noto Sans KR',system-ui,sans-serif}
 .page.off.before{transform:translateX(-6%)}
 .page.off.after{transform:translateX(6%)}
 #mapbox{cursor:zoom-in}
+#frame.maponly{grid-template-rows:auto 1fr}
+#frame.maponly #bottom{display:none}
 #mapbox3{position:relative;border:2px solid #E8E8EC;border-radius:calc(1.8*var(--u));overflow:hidden;min-height:0;cursor:zoom-out}
 #map3{position:absolute;left:2%;top:4%;width:96%;height:92%}
 #circuit3{position:absolute;left:calc(3*var(--u));top:calc(2.4*var(--u));pointer-events:none}
@@ -294,6 +296,7 @@ function showPage(p) {
     el.classList.toggle('after', i > p);
   }
   [...$('dots').children].forEach((d, i) => d.classList.toggle('on', i + 1 === p));
+  $('frame').classList.toggle('maponly', p === 3);   // 지도 탭: 아래 숫자 줄(TC·ABS·연료 등)을 숨기고 지도를 크게
 }
 showPage(page);
 let swiped = 0;   // 쓸어 넘긴 직후의 누름(click)은 지도 확대로 치지 않는다
@@ -313,8 +316,7 @@ $('dots').addEventListener('click', () => showPage(page % PAGES + 1));
 
 // 탭 2 지도 ↔ 탭 3: 작은 지도 자리에서 화면 가득 커지고, 돌아갈 때는 그 자리로 줄어든다
 let zooming = false;
-function zoomRect() {
-  const from = $('mapbox').getBoundingClientRect(), to = $('pages').getBoundingClientRect();
+function zoomRect(from, to) {
   const s = Math.max(0.2, Math.min(from.width / to.width, from.height / to.height));
   return 'translate(' + ((from.left + from.width / 2) - (to.left + to.width / 2)) + 'px,' + ((from.top + from.height / 2) - (to.top + to.height / 2)) + 'px) scale(' + s + ')';
 }
@@ -323,17 +325,20 @@ function zoomMap(open) {
   const p3 = $('p3');
   if ((open && page !== 2) || (!open && page !== 3)) return;
   zooming = true;
-  const start = zoomRect();
+  // 탭 3에서는 아래 숫자 줄이 사라져 지도 자리가 커지므로, 바뀐 뒤의 크기로 계산한다
+  const box = () => $('mapbox').getBoundingClientRect(), area = () => $('pages').getBoundingClientRect();
   if (open) {
-    p3.style.transition = 'none'; p3.style.transform = start; p3.style.opacity = '0';
+    const from = box();
+    p3.style.transition = 'none'; p3.style.opacity = '0';
     showPage(3);
+    p3.style.transform = zoomRect(from, area());
     void p3.offsetWidth;
     p3.style.transition = 'transform .38s cubic-bezier(.2,.8,.2,1), opacity .22s ease';
     p3.style.transform = 'none'; p3.style.opacity = '1';
   } else {
-    p3.style.transition = 'transform .32s cubic-bezier(.4,0,.6,1), opacity .3s ease';
-    p3.style.transform = start; p3.style.opacity = '0';
     showPage(2);
+    p3.style.transition = 'transform .32s cubic-bezier(.4,0,.6,1), opacity .3s ease';
+    p3.style.transform = zoomRect(box(), area()); p3.style.opacity = '0';
   }
   setTimeout(() => { p3.style.transition = ''; p3.style.transform = ''; p3.style.opacity = ''; zooming = false; }, 420);
 }
