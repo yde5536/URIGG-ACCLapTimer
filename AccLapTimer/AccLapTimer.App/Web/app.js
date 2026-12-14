@@ -1180,14 +1180,20 @@ function goFullscreen() {
   try { (d.requestFullscreen ? d.requestFullscreen({ navigationUI: 'hide' }) : d.webkitRequestFullscreen())?.catch?.(() => { }); } catch { }
 }
 function setupFullscreen() {
-  if (IOS) {
-    const mark = () => document.body.classList.toggle('fs-ios', !!(document.fullscreenElement || document.webkitFullscreenElement));
-    document.addEventListener('fullscreenchange', mark);
-    document.addEventListener('webkitfullscreenchange', mark);
-  }
+  const isFs = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+  // 전체 화면이 아닐 때만 다시 켜는 버튼을 보여 준다 (실수로 빠져나왔을 때)
+  const fsBtn = $('#fsBtn');
+  const mark = () => {
+    fsBtn.hidden = !canFullscreen() || isFs();
+    if (IOS) document.body.classList.toggle('fs-ios', isFs());
+  };
+  fsBtn.onclick = goFullscreen;
+  document.addEventListener('fullscreenchange', mark);
+  document.addEventListener('webkitfullscreenchange', mark);
+  mark();
   if (canFullscreen() && matchMedia('(pointer: coarse)').matches) {
     // 첫 터치에서 한 번 전체 화면으로 (브라우저는 사용자 동작이 있어야 전체 화면을 허락한다)
-    document.addEventListener('click', goFullscreen, { once: true, capture: true });
+    document.addEventListener('click', e => { if (!e.target.closest('#fsBtn')) goFullscreen(); }, { once: true, capture: true });
   }
   if (IPHONE && !STANDALONE && !localStorage.getItem('homeHintDone')) {
     const h = $('#hint');
