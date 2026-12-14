@@ -1180,6 +1180,11 @@ function goFullscreen() {
   try { (d.requestFullscreen ? d.requestFullscreen({ navigationUI: 'hide' }) : d.webkitRequestFullscreen())?.catch?.(() => { }); } catch { }
 }
 function setupFullscreen() {
+  if (IOS) {
+    const mark = () => document.body.classList.toggle('fs-ios', !!(document.fullscreenElement || document.webkitFullscreenElement));
+    document.addEventListener('fullscreenchange', mark);
+    document.addEventListener('webkitfullscreenchange', mark);
+  }
   if (canFullscreen() && matchMedia('(pointer: coarse)').matches) {
     // 첫 터치에서 한 번 전체 화면으로 (브라우저는 사용자 동작이 있어야 전체 화면을 허락한다)
     document.addEventListener('click', goFullscreen, { once: true, capture: true });
