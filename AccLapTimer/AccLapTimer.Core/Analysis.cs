@@ -153,6 +153,25 @@ public static class Format
         return m > 0 ? $"{sign}{m}:{s:00}.{milli:000}" : $"{sign}{s}.{milli:000}";
     }
 
+    /// <summary>
+    /// 언제인지 알아보기 쉽게: "오늘 오후 3:20", "어제 오전 9:05", "3일 전 (목) 오후 8:10", "11월 2일 오후 2:00", 다른 해면 "2025년 11월 2일 …".
+    /// </summary>
+    public static string When(DateTime t, DateTime now)
+    {
+        int h = t.Hour % 12 == 0 ? 12 : t.Hour % 12;
+        string time = $"{(t.Hour < 12 ? "오전" : "오후")} {h}:{t.Minute:00}";
+        int days = (now.Date - t.Date).Days;
+        string day = days switch
+        {
+            0 => "오늘",
+            1 => "어제",
+            >= 2 and < 7 => $"{days}일 전 ({"일월화수목금토"[(int)t.DayOfWeek]})",
+            _ when t.Year == now.Year => $"{t.Month}월 {t.Day}일",
+            _ => $"{t.Year}년 {t.Month}월 {t.Day}일",
+        };
+        return $"{day} {time}";
+    }
+
     /// <summary>차이 표시: +0.079 / −0.214.</summary>
     public static string Delta(double ms) => (ms < 0 ? "−" : "+") + (Math.Abs(ms) / 1000).ToString("0.000");
 

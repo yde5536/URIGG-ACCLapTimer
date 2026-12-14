@@ -36,9 +36,9 @@ public sealed class TrackMap : FrameworkElement
     {
         Height = 480;
         ClipToBounds = true;
-        MouseWheel += OnWheel;
         MouseLeftButtonDown += (_, e) =>
         {
+            if (ButtonAt(e.GetPosition(this)) is int btn) { ZoomButton(btn); e.Handled = true; return; }
             if (e.ClickCount == 2) { ResetZoom(); return; }
             if (_zoom <= 1) return;
             _dragFrom = e.GetPosition(this); _dragStartOff = _off;
@@ -48,7 +48,9 @@ public sealed class TrackMap : FrameworkElement
         MouseMove += (_, e) =>
         {
             if (_dragFrom is Point from) { _off = _dragStartOff + (e.GetPosition(this) - from); InvalidateVisual(); return; }
-            Hover(e.GetPosition(this));
+            var mp = e.GetPosition(this);
+            Cursor = ButtonAt(mp) != null ? System.Windows.Input.Cursors.Hand : null;
+            Hover(mp);
         };
         MouseLeave += (_, _) => { _hover = -1; InvalidateVisual(); HoverChanged?.Invoke(-1); };
         SizeChanged += (_, _) => InvalidateVisual();
@@ -67,7 +69,7 @@ public sealed class TrackMap : FrameworkElement
     /// <summary>sectorIdx: 섹터 경계가 있는 주행 기록 칸 번호 (S2·S3 시작점).</summary>
     public void Set(LapTrace? a, LapTrace? b, DominanceResult? dom, int[] sectorIdx, IReadOnlyList<Corner>? corners = null)
     {
-        _a = a; _b = b; _dom = dom; _sectorIdx = sectorIdx; _corners = corners ?? []; _hover = -1;
+        _a = a; _b = b; _dom = dom; _sectorIdx = sectorIdx; _corners = corners ?? []; _hover = -1; _flash = null;
         _zoom = 1; _off = default;
         InvalidateVisual();
     }
@@ -78,18 +80,93 @@ public sealed class TrackMap : FrameworkElement
         InvalidateVisual();
     }
 
-    /// <summary>휠: 마우스가 가리킨 곳을 중심으로 확대·축소. 원래 크기에서 더 줄이려 하면 페이지가 스크롤되게 넘긴다.</summary>
-    private void OnWheel(object sender, System.Windows.Input.MouseWheelEventArgs e)
+    // ---- 확대 버튼 (오른쪽 위: ＋ − ⟲) ----
+    private const double Btn = 30, BtnGap = 6;
+
+    private Rect ButtonRect(int i) => new(ActualWidth - (3 - i) * (Btn + BtnGap) + BtnGap - 2, 2, Btn, Btn);
+
+    private int? ButtonAt(Point p)
     {
-        if (_pts.Length == 0) return;
-        double next = Math.Clamp(_zoom * (e.Delta > 0 ? 1.25 : 0.8), 1, MaxZoom);
+        if (_pts.Length == 0) return null;
+        for (int i = 0; i < 3; i++) if (ButtonRect(i).Contains(p)) return i;
+        return null;
+    }
+
+    /// <summary>0 = 확대, 1 = 축소, 2 = 원래 크기. 지도 가운데를 기준으로 1.5배씩.</summary>
+    private void ZoomButton(int i)
+    {
+        if (i == 2) { ResetZoom(); return; }
+        ZoomAround(new Point(ActualWidth / 2, ActualHeight / 2), i == 0 ? 1.5 : 1 / 1.5);
+    }
+
+    private void ZoomAround(Point m, double factor)
+    {
+        double next = Math.Clamp(_zoom * factor, 1, MaxZoom);
         if (Math.Abs(next - _zoom) < 1e-9) return;
-        var m = e.GetPosition(this);
         _off = (Vector)m - ((Vector)m - _off) * (next / _zoom);
         _zoom = next;
         if (_zoom <= 1.0001) { _zoom = 1; _off = default; }
-        e.Handled = true;
         InvalidateVisual();
+    }
+
+    private void DrawZoomButtons(DrawingContext dc)
+    {
+        string[] glyph = ["+", "−", "↺"];
+        for (int i = 0; i < 3; i++)
+        {
+            var r = ButtonRect(i);
+            bool off = (i == 0 && _zoom >= MaxZoom - 1e-6) || (i != 0 && _zoom <= 1);
+            dc.DrawRoundedRectangle(Ui.Br("InnerBg"), new Pen(Ui.Br("InputLine"), 1), r, 6, 6);
+            var t = Text(glyph[i], i == 2 ? 15 : 18, Ui.Br(off ? "Dim" : "Ink"), bold: true);
+            dc.DrawText(t, new Point(r.X + (r.Width - t.Width) / 2, r.Y + (r.Height - t.Height) / 2 - 1));
+        }
+    }
+
+    // ---- 코너 깜빡임 (코너별 비교표에서 행을 누르면) ----
+    private Corner? _flash;
+    private bool _flashOn;
+    private int _flashTicks;
+    private System.Windows.Threading.DispatcherTimer? _flashTimer;
+
+    /// <summary>코너 위치를 몇 번 깜빡여 보여 주고 사라진다. 확대 중인데 화면 밖이면 원래 크기로 돌린다.</summary>
+    public void FlashCorner(int number)
+    {
+        var c = _corners.FirstOrDefault(x => x.Number == number);
+        if (c == null) return;
+        if (_zoom > 1 && _pts.Length > c.Apex)
+        {
+            var p = _pts[c.Apex];
+            if (p.X < 0 || p.Y < 0 || p.X > ActualWidth || p.Y > ActualHeight) { _zoom = 1; _off = default; }
+        }
+        _flash = c; _flashOn = true; _flashTicks = 0;
+        _flashTimer ??= new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(280) };
+        _flashTimer.Tick -= FlashTick;
+        _flashTimer.Tick += FlashTick;
+        _flashTimer.Start();
+        InvalidateVisual();
+    }
+
+    private void FlashTick(object? sender, EventArgs e)
+    {
+        _flashTicks++;
+        _flashOn = !_flashOn;
+        if (_flashTicks >= 9) { _flashTimer!.Stop(); _flash = null; }   // 다섯 번 깜빡이고 끝 (약 2.5초)
+        InvalidateVisual();
+    }
+
+    private void DrawFlash(DrawingContext dc)
+    {
+        if (_flash is not Corner c || !_flashOn || _pts.Length == 0) return;
+        int s = Math.Clamp(c.Start - 6, 0, _pts.Length - 1), e = Math.Clamp(c.End + 6, 0, _pts.Length - 1);
+        var glow = Ui.Br("Ink");
+        if (e > s) dc.DrawGeometry(null, new Pen(glow, 14) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, Poly(s, e));
+        var apex = _pts[c.Apex];
+        dc.DrawEllipse(null, new Pen(glow, 3), apex, 26, 26);
+        var t = Text($"코너 {c.Number}", 14, Ui.Br("PanelBg"), bold: true);
+        var box = new Rect(apex.X - t.Width / 2 - 8, apex.Y - 26 - t.Height - 12, t.Width + 16, t.Height + 6);
+        if (box.Y < 0) box.Y = apex.Y + 32;
+        dc.DrawRoundedRectangle(glow, null, box, 4, 4);
+        dc.DrawText(t, new Point(box.X + 8, box.Y + 3));
     }
 
     private bool HasShape => _a != null && _a.X.Max() - _a.X.Min() + (_a.Z.Max() - _a.Z.Min()) > 1;
@@ -174,7 +251,7 @@ public sealed class TrackMap : FrameworkElement
     /// <summary>오른쪽 아래 조작 안내 (확대 중이면 배율도).</summary>
     private void DrawZoomHint(DrawingContext dc)
     {
-        var t = Text((_zoom > 1 ? $"×{_zoom:0.0}   ·   " : "") + "휠: 확대 · 끌기: 이동 · 두 번 클릭: 원래 크기", 11, Ui.Br("Dim"));
+        var t = Text((_zoom > 1 ? $"×{_zoom:0.0}   ·   " : "") + "오른쪽 위 ＋ − 버튼: 확대 · 끌기: 이동 · 두 번 클릭: 원래 크기", 11, Ui.Br("Dim"));
         dc.DrawText(t, new Point(ActualWidth - t.Width - 2, ActualHeight - t.Height - 2));
     }
 
@@ -247,8 +324,10 @@ public sealed class TrackMap : FrameworkElement
         Bar(dc, p0, n0 * 13, ink);
         DrawStartArrow(dc, ink);
 
+        DrawFlash(dc);
         DrawHeader(dc);
         DrawZoomHint(dc);
+        DrawZoomButtons(dc);
         if (_hover >= 0) DrawTip(dc, _hover);
     }
 

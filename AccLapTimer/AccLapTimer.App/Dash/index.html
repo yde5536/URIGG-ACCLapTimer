@@ -116,6 +116,9 @@ body{color:#F4F4F6;font-family:'Noto Sans KR',system-ui,sans-serif}
 #banner{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(10,10,12,.92);border:2px solid #34363E;border-radius:calc(2*var(--u));padding:calc(3*var(--u)) calc(5*var(--u));text-align:center;display:none;z-index:5}
 #banner b{display:block;font-size:calc(5*var(--u))}
 #banner span{font-size:calc(3*var(--u));color:#9A9CA5}
+#tapstart{position:fixed;inset:0;background:rgba(0,0,0,.78);display:flex;align-items:center;justify-content:center;text-align:center;z-index:8}
+#tapstart b{display:block;font-size:26px;margin-bottom:8px}
+#tapstart span{font-size:15px;color:#9A9CA5}
 #rotate{position:fixed;inset:0;background:#000;display:none;align-items:center;justify-content:center;text-align:center;font-size:20px;color:#B9BBC3;z-index:9;padding:24px;line-height:1.6}
 @media (orientation:portrait){#rotate{display:flex}}
 </style>
@@ -218,7 +221,8 @@ body{color:#F4F4F6;font-family:'Noto Sans KR',system-ui,sans-serif}
 
 </div></div>
 <div id="rotate">휴대폰을 가로로 돌려 주세요</div>
-<video id="nosleep" src="/nosleep.mp4" muted playsinline loop style="position:fixed;width:1px;height:1px;opacity:0;pointer-events:none"></video>
+<video id="nosleep" src="/nosleep.mp4" playsinline loop preload="auto" title="화면 유지" style="position:absolute;left:-100%;top:-100%;width:2px;height:2px"></video>
+<div id="tapstart"><div><b>화면을 한 번 눌러 주세요</b><span>대시보드를 켜 둔 동안 화면이 꺼지지 않게 합니다</span></div></div>
 
 <script>
 'use strict';
@@ -278,19 +282,32 @@ $('dots').addEventListener('click', () => showPage(page === 1 ? 2 : 1));
 // ---- 화면 꺼짐 막기 ----
 // 화면 켜짐 유지(Wake Lock)는 https에서만 되므로, 안 되면 소리 없는 영상을 반복 재생해 화면이 꺼지지 않게 한다.
 // 영상 재생과 전체 화면은 사용자가 화면을 한 번 눌러야 시작할 수 있다.
+// 영상은 소리 없는 소리 트랙이 들어 있고 "음소거"로 두지 않는다: 음소거 영상은 휴대폰이 화면 유지로 쳐 주지 않는다.
+// 같은 장면을 반복하면 멈춘 것으로 보는 기기가 있어, 재생 위치를 조금씩 바꿔 계속 "재생 중"이 되게 한다.
 let wake = null;
+const video = $('nosleep');
+video.addEventListener('timeupdate', () => { if (video.currentTime > 0.5) video.currentTime = Math.random() * 0.4; });
+const awake = () => wake != null || !video.paused;
 async function keepAwake() {
   try {
-    if ('wakeLock' in navigator && !wake) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); return; }
-  } catch (e) { /* 아래 방법으로 */ }
-  try { await $('nosleep').play(); } catch (e) { /* 다음 터치 때 다시 */ }
+    if ('wakeLock' in navigator && !wake) {
+      wake = await navigator.wakeLock.request('screen');
+      wake.addEventListener('release', () => { wake = null; });
+    }
+  } catch (e) { wake = null; }
+  if (!wake) { try { video.volume = 0.01; await video.play(); } catch (e) { /* 다음 터치 때 다시 */ } }
+  $('tapstart').style.display = awake() ? 'none' : 'flex';
 }
-document.addEventListener('click', () => {
+function onTap() {
   keepAwake();
   const de = document.documentElement;
   if (!document.fullscreenElement && de.requestFullscreen) de.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
-});
+}
+document.addEventListener('click', onTap);
+document.addEventListener('touchend', onTap, { passive: true });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
+// 화면 유지가 풀렸으면(다른 앱을 다녀오는 등) 다시 눌러 달라고 알린다
+setInterval(() => { if (document.visibilityState === 'visible' && !awake()) keepAwake(); }, 5000);
 
 // ---- 표시 형식 ----
 const pad = (n, w) => String(n).padStart(w, '0');

@@ -189,3 +189,18 @@ public class DashTests
         return sb.ToString();
     }
 }
+
+public class FormatWhenTests
+{
+    [Fact]
+    public void When_UsesRelativeDays()
+    {
+        var now = new DateTime(2026, 12, 14, 20, 0, 0);   // 월요일
+        Assert.Equal("오늘 오후 3:20", Format.When(new DateTime(2026, 12, 14, 15, 20, 0), now));
+        Assert.Equal("어제 오전 9:05", Format.When(new DateTime(2026, 12, 13, 9, 5, 0), now));
+        Assert.Equal("어제 오전 12:30", Format.When(new DateTime(2026, 12, 13, 0, 30, 0), now));
+        Assert.Equal("3일 전 (금) 오후 12:00", Format.When(new DateTime(2026, 12, 11, 12, 0, 0), now));
+        Assert.Equal("11월 2일 오후 2:00", Format.When(new DateTime(2026, 11, 2, 14, 0, 0), now));
+        Assert.Equal("2025년 11월 2일 오후 2:00", Format.When(new DateTime(2025, 11, 2, 14, 0, 0), now));
+    }
+}

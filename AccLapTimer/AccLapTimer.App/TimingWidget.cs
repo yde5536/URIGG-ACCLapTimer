@@ -12,7 +12,7 @@ namespace AccLapTimer.App;
 ///   가운데: 지금 랩 시간(0.1초 단위, 랩을 마치면 1/1000초까지 색으로) · 실시간 델타(앞서면 초록, 뒤지면 빨강) · 오른쪽에 목표 기록(세션 최고)
 ///   아래: S1 S2 S3 글자와 막대 색 = 보라(세션 최고) · 초록(직전 랩보다 빠름) · 노랑(느림)
 /// 로고와 전용 글꼴은 쓰지 않는다 (Windows 기본 Bahnschrift).
-/// 게임이 "전체 화면" 모드면 다른 창이 위에 보이지 않으므로 "창 모드(테두리 없음)"에서 써야 한다.
+/// 전체 화면에서도 보이도록 1초마다 맨 위로 다시 올린다 (KeepOnTop).
 /// </summary>
 public sealed class TimingWidget : Window
 {
@@ -118,6 +118,7 @@ public sealed class TimingWidget : Window
         { Left = SystemParameters.WorkArea.Right - WidgetWidth - 40; Top = SystemParameters.WorkArea.Top + 80; }
 
         MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
+        SourceInitialized += (_, _) => KeepOnTop.Setup(this);
         LocationChanged += (_, _) => { settings.WidgetLeft = Left; settings.WidgetTop = Top; };
         var menu = new ContextMenu();
         var close = new MenuItem { Header = "위젯 닫기" };
@@ -224,5 +225,38 @@ public sealed class TimingWidget : Window
             _sLabel[i].Foreground = done ? PaceBrush(v.SectorPace[i]) : v.Sectors[i] != null ? White : OffText;
             _sBar[i].Background = done ? PaceBrush(v.SectorPace[i]) : v.Sectors[i] != null ? Sub : OffBar;
         }
+    }
+}
+
+/// <summary>
+/// 전체 화면 게임 위에도 위젯이 보이게:
+/// · 눌러도 게임에서 초점을 뺏지 않는 창(WS_EX_NOACTIVATE)과 작업 전환(Alt+Tab)에 안 나오는 창(WS_EX_TOOLWINDOW)으로 만든다.
+///   초점을 뺏으면 전체 화면 게임이 최소화되거나 위젯을 가린다.
+/// · 1초마다 "맨 위" 순서를 다시 잡는다. 전체 화면 게임은 켜지거나 다시 초점을 받을 때 자기 창을 맨 위로 올리기 때문이다.
+/// Windows 10/11의 "전체 화면 최적화"가 켜진 전체 화면(기본값)에서는 이렇게 위에 보인다.
+/// 그 기능을 끈 진짜 독점 전체 화면은 게임이 화면을 혼자 쓰므로 어떤 창도 위에 그릴 수 없다.
+/// </summary>
+internal static class KeepOnTop
+{
+    [System.Runtime.InteropServices.DllImport("user32")] private static extern int GetWindowLong(IntPtr h, int i);
+    [System.Runtime.InteropServices.DllImport("user32")] private static extern int SetWindowLong(IntPtr h, int i, int v);
+    [System.Runtime.InteropServices.DllImport("user32")]
+    private static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
+    private const int GwlExStyle = -20, WsExToolWindow = 0x80, WsExNoActivate = 0x08000000, WsExTopmost = 0x8;
+    private static readonly IntPtr HwndTopmost = new(-1);
+    private const uint SwpNoSize = 0x1, SwpNoMove = 0x2, SwpNoActivate = 0x10, SwpShowWindow = 0x40;
+
+    public static void Setup(Window w)
+    {
+        var h = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+        SetWindowLong(h, GwlExStyle, GetWindowLong(h, GwlExStyle) | WsExToolWindow | WsExNoActivate | WsExTopmost);
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        timer.Tick += (_, _) =>
+        {
+            if (w.IsVisible) SetWindowPos(h, HwndTopmost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate | SwpShowWindow);
+        };
+        timer.Start();
+        w.Closed += (_, _) => timer.Stop();
     }
 }

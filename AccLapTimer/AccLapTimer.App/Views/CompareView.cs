@@ -15,7 +15,9 @@ namespace AccLapTimer.App.Views;
 public sealed class CompareView : UserControl, IView
 {
     private readonly AppServices _svc;
-    private readonly ComboBox _combo = Combo(320), _lapA = Combo(340), _lapB = Combo(340);
+    private readonly ComboBox _combo = Combo(320);
+    private readonly Picker _pa = new(), _pb = new();
+    private FrameworkElement _mapPanel = null!;
     private readonly TextBlock _result = T("", 22, bold: true);
     private readonly TextBlock _resultSub = T("", 13, "Muted");
     private readonly ColumnDefinition _shareA = new(), _shareB = new();
@@ -40,16 +42,26 @@ public sealed class CompareView : UserControl, IView
         _svc = svc;
         _cornersMore = Button("", "Btn", (_, _) => { _cornersAll = !_cornersAll; FillCorners(); });
         _combo.SelectionChanged += (_, _) => { if (!_loading) LoadLaps(defaults: true); };
-        _lapA.SelectionChanged += (_, _) => { if (!_loading) Show(); };
-        _lapB.SelectionChanged += (_, _) => { if (!_loading) Show(); };
+        _pa.Changed += () => { if (!_loading) Show(); };
+        _pb.Changed += () => { if (!_loading) Show(); };
+        // 코너 표의 행을 누르면 지도로 올라가 그 코너를 깜빡여 보여 준다
+        _corners.RowClicked += tag =>
+        {
+            if (tag is not int n) return;
+            _mapPanel.BringIntoView();
+            _map.FlashCorner(n);
+        };
 
         var pickers = new Grid();
         pickers.ColumnDefinitions.Add(new ColumnDefinition());
         pickers.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
         pickers.ColumnDefinitions.Add(new ColumnDefinition());
-        var a = Card(Stack(Stack(Orientation.Horizontal, Swatch("Blue"), Label("랩 A")), _lapA.With(M(0, 8, 0, 0))));
-        var b = Card(Stack(Stack(Orientation.Horizontal, Swatch("Orange"), Label("랩 B")), _lapB.With(M(0, 8, 0, 0))));
-        _lapA.HorizontalAlignment = _lapB.HorizontalAlignment = HorizontalAlignment.Stretch;
+        FrameworkElement PickerCard(Picker p, string brush, string name) => Card(Stack(
+            Stack(Orientation.Horizontal, Swatch(brush), Label(name)),
+            T("세션", 12, "Dim").With(M(0, 10, 0, 4)), p.Session,
+            T("랩", 12, "Dim").With(M(0, 10, 0, 4)), p.Lap));
+        var a = PickerCard(_pa, "Blue", "랩 A");
+        var b = PickerCard(_pb, "Orange", "랩 B");
         pickers.Children.Add(a);
         Grid.SetColumn(b, 2);
         pickers.Children.Add(b);
@@ -74,7 +86,7 @@ public sealed class CompareView : UserControl, IView
         legend.VerticalAlignment = VerticalAlignment.Center;
         mapHead.Children.Add(legend);
         mapHead.Children.Add(H2("트랙 도미넌스"));
-        var mapPanel = Panel(Stack(mapHead, T("구간마다 더 빨리 지나간 랩의 색으로 칠했습니다. 선 위에 마우스를 올리면 자세히 보입니다.", 12, "Dim").With(M(0, 4, 0, 0)), _map.With(M(0, 12, 0, 0))));
+        var mapPanel = _mapPanel = Panel(Stack(mapHead, T("구간마다 더 빨리 지나간 랩의 색으로 칠했습니다. 선 위에 마우스를 올리면 자세히 보입니다.", 12, "Dim").With(M(0, 4, 0, 0)), _map.With(M(0, 12, 0, 0))));
 
         var cornerPanel = Panel(Stack(H2("코너별 비교"),
             T("코너 앞 제동 구간부터 탈출까지를 한 코너로 쳤습니다. 시간 차이가 −이면 랩 A가 빠릅니다.", 12, "Dim").With(M(0, 4, 0, 0)),
@@ -127,62 +139,46 @@ public sealed class CompareView : UserControl, IView
         if (laps.Count == 0) return;
         Refresh();
         _combo.SelectedItem = _combo.Items.Cast<ComboItem>().FirstOrDefault(i => i.Track == laps[0].Track && i.Car == laps[0].Car);
-        var items = _lapA.Items.Cast<LapItem>().Where(i => !i.Auto).ToList();
-        var inSession = items.Where(i => i.Lap.SessionId == sessionId).OrderBy(i => i.Lap.LapTimeMs).ToList();
+        var all = _pa.All;
+        var inSession = all.Where(l => l.SessionId == sessionId).OrderBy(l => l.LapTimeMs).ToList();
         if (inSession.Count == 0) return;
         var a = inSession[0];
-        var b = items.Where(i => i.Lap.Id != a.Lap.Id && i.Lap.IsClean).OrderBy(i => i.Lap.LapTimeMs).FirstOrDefault();
-        if (b != null && b.Lap.LapTimeMs > a.Lap.LapTimeMs && inSession.Count > 1) b = inSession[1];   // 세션 최고가 개인 최고이면 세션 2위와
+        var b = all.Where(l => l.Id != a.Id && l.IsClean).MinBy(l => l.LapTimeMs);
+        if (b != null && b.LapTimeMs > a.LapTimeMs && inSession.Count > 1) b = inSession[1];   // 세션 최고가 개인 최고이면 세션 2위와
         _loading = true;
-        _lapA.SelectedItem = _lapA.Items.Cast<LapItem>().First(i => !i.Auto && i.Lap.Id == a.Lap.Id);
-        _lapB.SelectedItem = _lapB.Items.Cast<LapItem>().FirstOrDefault(i => !i.Auto && i.Lap.Id == b?.Lap.Id) ?? _lapB.SelectedItem;
+        _pa.Select(sessionId, a.Id);
+        if (b != null) _pb.Select(b.SessionId, b.Id);
         _loading = false;
         Show();
     }
 
     /// <summary>
-    /// 랩 목록: 맨 위에 "가장 빠른 랩 (자동)", 그 아래 빠른 순.
-    /// 기본 비교: 랩 A = 가장 빠른 랩, 랩 B = 방금 랩. 방금 랩이 가장 빠른 랩이면 그 전까지의 가장 빠른 랩과.
+    /// 세션·랩 목록을 다시 채운다.
+    /// 기본 비교: 랩 A = 모든 세션의 가장 빠른 랩(자동), 랩 B = 방금 랩(그 세션에서). 방금 랩이 가장 빠른 랩이면 그 전까지의 가장 빠른 랩과.
     /// </summary>
     private void LoadLaps(bool defaults = false)
     {
         _loading = true;
-        var prevA = _lapA.SelectedItem as LapItem; var prevB = _lapB.SelectedItem as LapItem;
-        _lapA.Items.Clear(); _lapB.Items.Clear();
-        LapItem? autoA = null, autoB = null;
         var byTime = new List<LapRow>();
+        var sessions = new List<SessionRow>();
         if (_combo.SelectedItem is ComboItem sel)
         {
             byTime = _svc.Store.LapsWithTrace(sel.Track, sel.Car);           // 최근 순
-            var fastest = byTime.Where(l => l.IsClean).MinBy(l => l.LapTimeMs);
-            if (fastest != null)
-            {
-                _lapA.Items.Add(autoA = new LapItem(fastest, Auto: true));
-                _lapB.Items.Add(autoB = new LapItem(fastest, Auto: true));
-            }
-            foreach (var l in byTime.OrderBy(l => !l.IsClean).ThenBy(l => l.LapTimeMs))
-            { _lapA.Items.Add(new LapItem(l)); _lapB.Items.Add(new LapItem(l)); }
+            sessions = _svc.Store.Sessions(sel.Track, sel.Car);
         }
-
-        LapItem? Find(ComboBox box, LapItem? want) => want == null ? null :
-            box.Items.Cast<LapItem>().FirstOrDefault(i => i.Auto == want.Auto && (i.Auto || i.Lap.Id == want.Lap.Id));
-        LapItem? ById(ComboBox box, long? id) => box.Items.Cast<LapItem>().FirstOrDefault(i => !i.Auto && i.Lap.Id == id);
-
-        if (defaults && byTime.Count > 0)
+        _pa.Load(byTime, sessions);
+        _pb.Load(byTime, sessions);
+        if (byTime.Count > 0)
         {
             var latest = byTime[0];
-            var fastest = autoA?.Lap;
+            var fastest = byTime.Where(l => l.IsClean).MinBy(l => l.LapTimeMs);
             LapRow? other = latest;
             if (fastest != null && latest.Id == fastest.Id)
                 other = byTime.Where(l => l.IsClean && (l.RecordedAt, l.Id).CompareTo((latest.RecordedAt, latest.Id)) < 0).MinBy(l => l.LapTimeMs)
                         ?? byTime.Skip(1).FirstOrDefault();
-            _lapA.SelectedItem = autoA ?? ById(_lapA, latest.Id);
-            _lapB.SelectedItem = ById(_lapB, other?.Id) ?? (_lapB.Items.Count > 1 ? _lapB.Items[^1] : null);
-        }
-        else
-        {
-            _lapA.SelectedItem = Find(_lapA, prevA) ?? (_lapA.Items.Count > 0 ? _lapA.Items[0] : null);
-            _lapB.SelectedItem = Find(_lapB, prevB) ?? (_lapB.Items.Count > 1 ? _lapB.Items[1] : null);
+            if (fastest != null) _pa.Select(null, null);
+            else _pa.Select(latest.SessionId, latest.Id);
+            if (other != null) _pb.Select(other.SessionId, other.Id);
         }
         _loading = false;
         Show();
@@ -190,17 +186,17 @@ public sealed class CompareView : UserControl, IView
 
     private void Show()
     {
-        bool ok = _lapA.Items.Cast<LapItem>().Count(i => !i.Auto) >= 2;
+        bool ok = _pa.All.Count >= 2;
         _empty.Visibility = ok ? Visibility.Collapsed : Visibility.Visible;
         _body.Visibility = ok ? Visibility.Visible : Visibility.Collapsed;
-        if (!ok || _lapA.SelectedItem is not LapItem ia || _lapB.SelectedItem is not LapItem ib) { Clear(); return; }
+        if (!ok || _pa.Selected is not LapRow la || _pb.Selected is not LapRow lb) { Clear(); return; }
 
-        var ta = _svc.Store.LoadTrace(ia.Lap.Id);
-        var tb = _svc.Store.LoadTrace(ib.Lap.Id);
+        var ta = _svc.Store.LoadTrace(la.Id);
+        var tb = _svc.Store.LoadTrace(lb.Id);
         if (ta == null || tb == null || ta.Points != tb.Points) { Clear(); return; }
         var dom = Dominance.Compare(ta, tb);
 
-        if (ia.Lap.Id == ib.Lap.Id) { _result.Text = "같은 랩입니다"; _result.Foreground = Br("Ink"); }
+        if (la.Id == lb.Id) { _result.Text = "같은 랩입니다"; _result.Foreground = Br("Ink"); }
         else if (dom.LapDiffMs == 0) { _result.Text = "두 랩의 기록이 같습니다"; _result.Foreground = Br("Ink"); }
         else
         {
@@ -208,26 +204,26 @@ public sealed class CompareView : UserControl, IView
             _result.Text = $"랩 {(aWins ? "A" : "B")}가 {Math.Abs(dom.LapDiffMs) / 1000.0:0.000}초 빠름";
             _result.Foreground = Br(aWins ? "Blue" : "Orange");
         }
-        _resultSub.Text = $"랩 A {Format.Lap(ia.Lap.LapTimeMs)}   ·   랩 B {Format.Lap(ib.Lap.LapTimeMs)}";
+        _resultSub.Text = $"랩 A {Format.Lap(la.LapTimeMs)}   ·   랩 B {Format.Lap(lb.LapTimeMs)}";
         _shareA.Width = new GridLength(Math.Max(0.001, dom.ShareA), GridUnitType.Star);
         _shareB.Width = new GridLength(Math.Max(0.001, 1 - dom.ShareA), GridUnitType.Star);
         _shareAText.Text = $"랩 A가 빠른 구간 {dom.ShareA * 100:0}%";
         _shareBText.Text = $"랩 B가 빠른 구간 {(1 - dom.ShareA) * 100:0}%";
 
         _sectors.Clear();
-        for (int i = 0; i < 3; i++) SectorRow($"S{i + 1}", ia.Lap.Sectors[i], ib.Lap.Sectors[i]);
-        SectorRow("랩", ia.Lap.LapTimeMs, ib.Lap.LapTimeMs);
+        for (int i = 0; i < 3; i++) SectorRow($"S{i + 1}", la.Sectors[i], lb.Sectors[i]);
+        SectorRow("랩", la.LapTimeMs, lb.LapTimeMs);
 
         // 섹터 경계 위치: 랩 A가 S1, S1+S2 누적 시간을 지난 칸
         var idx = new List<int>();
-        if (ia.Lap.S1 is int s1 && ia.Lap.S2 is int s2)
+        if (la.S1 is int s1 && la.S2 is int s2)
             foreach (var cum in new[] { s1, s1 + s2 })
             {
                 int i = Array.FindIndex(ta.Time, t => t >= cum);
                 if (i > 0) idx.Add(i);
             }
         var corners = Corners.Detect(ta);
-        _map.TrackId = ia.Lap.Track;
+        _map.TrackId = la.Track;
         _map.Set(ta, tb, dom, [.. idx], corners);
         _chart.Set(ta, tb, [.. idx], corners);
         ShowCorners(ta, tb, corners);
@@ -279,7 +275,7 @@ public sealed class CompareView : UserControl, IView
                 new($"{r.MinSpeedB:0} km/h", "Ink", Mono: true, Bold: r.MinSpeedB > r.MinSpeedA + 0.5f),
                 new(brake, brakeInk),
                 new(same ? "0.000" : Format.Delta(r.DeltaMs), same ? "Muted" : r.DeltaMs < 0 ? "Blue" : "Orange", Mono: true, Bold: true),
-            ]);
+            ], tag: r.Corner.Number);
         }
     }
 
@@ -294,9 +290,100 @@ public sealed class CompareView : UserControl, IView
         _sectors.AddRow([new(name, "Muted"), new(Format.Lap(a), Mono: true), new(Format.Lap(b), Mono: true), new(diff, brush, Mono: true, Bold: true)]);
     }
 
-    private sealed record LapItem(LapRow Lap, bool Auto = false)
+
+    /// <summary>
+    /// 랩 하나를 고르는 칸: 위에서 세션, 아래에서 그 세션의 랩.
+    /// 세션은 "오늘 오후 3:20 · 예선 12랩 · 최고 1:47.499"처럼 언제·무엇을·얼마나·가장 잘한 기록으로 보여 준다.
+    /// 맨 위 "모든 세션"을 고르면 이전처럼 모든 랩을 빠른 순으로 (맨 위는 가장 빠른 랩 자동).
+    /// </summary>
+    private sealed class Picker
     {
-        public override string ToString() => Auto ? $"가장 빠른 랩 (자동)  ·  {Format.Lap(Lap.LapTimeMs)}  ·  {Lap.RecordedAt:MM-dd HH:mm}" :
-            $"{Format.Lap(Lap.LapTimeMs)}  ·  {Lap.RecordedAt:MM-dd HH:mm}  ·  랩 {Lap.LapNumber}  ·  {Format.Session(Lap.SessionType)}{(Lap.IsValid ? "" : "  · 무효")}";
+        public readonly ComboBox Session = Combo(340), Lap = Combo(340);
+        public event Action? Changed;
+        private bool _busy;
+        private int? _pbMs;
+
+        /// <summary>주행 기록이 있는 랩 (최근 순).</summary>
+        public List<LapRow> All { get; private set; } = [];
+        public LapRow? Selected => (Lap.SelectedItem as Item)?.Lap;
+
+        public Picker()
+        {
+            Session.HorizontalAlignment = Lap.HorizontalAlignment = HorizontalAlignment.Stretch;
+            Session.SelectionChanged += (_, _) => { if (_busy) return; FillLaps(null); Changed?.Invoke(); };
+            Lap.SelectionChanged += (_, _) => { if (!_busy) Changed?.Invoke(); };
+        }
+
+        public void Load(List<LapRow> all, List<SessionRow> sessions)
+        {
+            _busy = true;
+            All = all;
+            _pbMs = all.Where(l => l.IsClean).Select(l => (int?)l.LapTimeMs).Min();
+            var now = DateTime.Now;
+            Session.Items.Clear();
+            Lap.Items.Clear();
+            Session.Items.Add(new SessionItem(null, $"모든 세션  ·  빠른 순 ({all.Count}랩)"));
+            foreach (var s in sessions)
+            {
+                var laps = all.Where(l => l.SessionId == s.Id).ToList();
+                if (laps.Count == 0) continue;     // 주행 기록이 있는 랩이 없는 세션은 비교할 수 없다
+                int? best = laps.Where(l => l.IsClean).Select(l => (int?)l.LapTimeMs).Min();
+                string pb = best != null && best == _pbMs ? "  ·  ★ 개인 최고" : "";
+                Session.Items.Add(new SessionItem(s.Id,
+                    $"{Format.When(s.StartedAt, now)}  ·  {Format.Session(s.SessionType)} {laps.Count}랩  ·  최고 {Format.Lap(best)}{pb}"));
+            }
+            _busy = false;
+        }
+
+        /// <summary>sessionId: null = 모든 세션. lapId: null = 기본(모든 세션이면 가장 빠른 랩 자동, 세션이면 그 세션 최고).</summary>
+        public void Select(long? sessionId, long? lapId)
+        {
+            _busy = true;
+            Session.SelectedItem = Session.Items.Cast<SessionItem>().FirstOrDefault(i => i.Id == sessionId)
+                                   ?? (Session.Items.Count > 0 ? Session.Items[0] : null);
+            FillLaps(lapId);
+            _busy = false;
+        }
+
+        private void FillLaps(long? lapId)
+        {
+            bool was = _busy;
+            _busy = true;
+            Lap.Items.Clear();
+            var now = DateTime.Now;
+            if ((Session.SelectedItem as SessionItem)?.Id is not long sid)
+            {
+                var fastest = All.Where(l => l.IsClean).MinBy(l => l.LapTimeMs);
+                if (fastest != null)
+                    Lap.Items.Add(new Item(fastest, $"가장 빠른 랩 (자동)  ·  {Format.Lap(fastest.LapTimeMs)}  ·  {Format.When(fastest.RecordedAt, now)}", Auto: true));
+                foreach (var l in All.OrderBy(l => !l.IsClean).ThenBy(l => l.LapTimeMs))
+                    Lap.Items.Add(new Item(l, $"{Format.Lap(l.LapTimeMs)}  ·  {Format.When(l.RecordedAt, now)}  ·  랩 {l.LapNumber}{Tags(l, null)}"));
+            }
+            else
+            {
+                var laps = All.Where(l => l.SessionId == sid).OrderBy(l => l.LapNumber).ThenBy(l => l.Id).ToList();
+                int? best = laps.Where(l => l.IsClean).Select(l => (int?)l.LapTimeMs).Min();
+                foreach (var l in laps) Lap.Items.Add(new Item(l, $"랩 {l.LapNumber}  ·  {Format.Lap(l.LapTimeMs)}{Tags(l, best)}"));
+            }
+            var items = Lap.Items.Cast<Item>().ToList();
+            Lap.SelectedItem = (lapId is long id ? items.FirstOrDefault(i => !i.Auto && i.Lap.Id == id) : null)
+                               ?? items.FirstOrDefault(i => i.Auto)
+                               ?? items.Where(i => i.Lap.IsClean).MinBy(i => i.Lap.LapTimeMs)
+                               ?? items.FirstOrDefault();
+            _busy = was;
+        }
+
+        /// <summary>랩 옆 표시: ★ 개인 최고 / 세션 최고 / 무효 / 피트.</summary>
+        private string Tags(LapRow l, int? sessionBest)
+        {
+            if (!l.IsValid) return "  ·  무효";
+            if (l.IsPit) return "  ·  피트";
+            if (l.LapTimeMs == _pbMs) return "  ·  ★ 개인 최고";
+            if (l.LapTimeMs == sessionBest) return "  ·  세션 최고";
+            return "";
+        }
+
+        private sealed record SessionItem(long? Id, string Text) { public override string ToString() => Text; }
+        private sealed record Item(LapRow Lap, string Text, bool Auto = false) { public override string ToString() => Text; }
     }
 }
