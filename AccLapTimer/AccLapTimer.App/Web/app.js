@@ -30,6 +30,9 @@ function lap(ms) {
   return m > 0 ? `${sign}${m}:${pad(s, 2)}.${pad(mi, 3)}` : `${sign}${s}.${pad(mi, 3)}`;
 }
 const delta = ms => (ms < 0 ? '−' : '+') + (Math.abs(ms) / 1000).toFixed(3);
+/** 비교표용: 더 빨랐던 랩이 줄인 시간 (d = A − B, ms). 늘 "−"이고, 색이 누가 빨랐는지: 파랑 = 랩 A, 주황 = 랩 B. */
+const faster = d => Math.abs(d) < 1 ? { v: '0.000', cls: 'mono b muted' }
+  : { v: `−${(Math.abs(d) / 1000).toFixed(3)}`, cls: 'mono b ' + (d < 0 ? 'blue' : 'orange') };
 const sd = v => v == null ? '—' : `±${(v / 1000).toFixed(3)}`;
 
 async function api(path, q = {}) {
@@ -883,7 +886,7 @@ tabs.compare = (() => {
       </div>
       <div class="panel gap">
         <h2>코너별 비교</h2>
-        <div class="note">코너 앞 제동 구간부터 탈출까지를 한 코너로 쳤습니다. 시간 차이가 −이면 랩 A가 빠릅니다. 행을 누르면 지도에서 그 코너를 보여 줍니다.</div>
+        <div class="note">코너 앞 제동 구간부터 탈출까지를 한 코너로 쳤습니다. 시간 차이는 그 코너에서 더 빨랐던 랩이 줄인 시간이고, 색이 누가 빨랐는지입니다 (파랑 = 랩 A, 주황 = 랩 B). 행을 누르면 지도에서 그 코너를 보여 줍니다.</div>
         <div id="cCorners"></div><div class="empty" id="cCornersEmpty" hidden>이 랩은 위치 좌표가 없어 코너를 찾을 수 없습니다.</div>
         <div class="filters" style="margin-top:12px" id="cMoreRow"><button class="btn" id="cMore"></button><span class="note" id="cMoreNote" style="margin:0"></span></div>
       </div>
@@ -1007,7 +1010,7 @@ tabs.compare = (() => {
     $('#cShareAText', el).textContent = `랩 A가 빠른 구간 ${Math.round(d.dom.shareA * 100)}%`;
     $('#cShareBText', el).textContent = `랩 B가 빠른 구간 ${Math.round((1 - d.dom.shareA) * 100)}%`;
     const secRow = (name, x, y) => ({ cells: [{ v: name, cls: 'muted' }, { v: lap(x), cls: 'mono' }, { v: lap(y), cls: 'mono' },
-      x != null && y != null ? { v: delta(x - y), cls: 'mono b ' + (x < y ? 'blue' : x > y ? 'orange' : 'muted') } : { v: '—', cls: 'muted' }] });
+      x != null && y != null ? faster(x - y) : { v: '—', cls: 'muted' }] });
     putTable($('#cSectors', el), [{ t: '섹터' }, { t: '랩 A', r: 1 }, { t: '랩 B', r: 1 }, { t: '차이', r: 1 }],
       [0, 1, 2].map(i => secRow(`S${i + 1}`, d.a.s[i], d.b.s[i])).concat([secRow('랩', d.a.ms, d.b.ms)]));
     map.set(d); chart.set(d);
@@ -1026,13 +1029,12 @@ tabs.compare = (() => {
       shown.map(r => {
         const m = r.brakeLaterM;
         const brake = m == null ? '—' : Math.abs(m) < 3 ? '같음' : `${m > 0 ? 'A' : 'B'}가 ${Math.round(Math.abs(m))}m 늦게`;
-        const same = Math.abs(r.deltaMs) < 1;
         return { n: r.n, cells: [
           { v: `${r.n}  ·  ${r.left ? '좌' : '우'}`, cls: 'muted' },
           { v: `${Math.round(r.minA)} km/h`, cls: 'mono ' + (r.minA > r.minB + 0.5 ? 'b' : '') },
           { v: `${Math.round(r.minB)} km/h`, cls: 'mono ' + (r.minB > r.minA + 0.5 ? 'b' : '') },
           { v: brake, cls: m != null && Math.abs(m) >= 3 ? (m > 0 ? 'blue' : 'orange') : 'muted' },
-          { v: same ? '0.000' : delta(r.deltaMs), cls: 'mono b ' + (same ? 'muted' : r.deltaMs < 0 ? 'blue' : 'orange') },
+          faster(r.deltaMs),
         ] };
       }),
       row => {
