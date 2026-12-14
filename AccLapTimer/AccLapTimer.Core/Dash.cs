@@ -67,7 +67,7 @@ public sealed class DashTrack
             id,
             name = Format.Track(id),
             official = info?.Official ?? "",
-            facts = string.Join(" · ", new[] { info?.Country ?? "", km > 0.5 ? $"{km:0.00} km" : "", corners.Count > 0 ? $"코너 {corners.Count}" : "" }
+            facts = string.Join(" · ", new[] { info?.Country ?? "", km > 0.5 ? $"{km:0.00} km" : "", corners.Count > 0 ? $"코너 {corners.Count}개" : "" }
                 .Where(s => s.Length > 0)),
             w = Width, h = Height, d = sb.ToString(),
             corners = shown.OrderBy(s => s.N).Select(s => new { n = s.N, x = s.X, y = s.Y }),

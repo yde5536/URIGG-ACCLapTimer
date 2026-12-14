@@ -167,7 +167,7 @@ public static class WebData
     /// days = 날짜별 최고와 빠른 5랩 평균 (정상 랩), potential = 베스트 랩이 코너별 최고보다 느린 만큼,
     /// offtrack = 랩이 무효가 된 위치와 코너별 횟수 (지도는 주행 기록이 있는 가장 빠른 랩으로 그린다).
     /// </summary>
-    public static string Analysis(LapStore store, string track, string car)
+    public static string Analysis(LapStore store, string track, string car, string? date = null)
     {
         var now = DateTime.Now;
         var laps = store.Laps(track, car, includeInvalid: true);
@@ -223,10 +223,23 @@ public static class WebData
                 since = offs.Count > 0 ? offs[0].At.ToString("yyyy-MM-dd") : null,
             };
         }
-        // 오늘: 피트 랩(아웃·인 랩)을 뺀 랩 수와 그중 정상 랩 수
-        var todayLaps = laps.Where(l => l.RecordedAt.Date == now.Date && !l.IsPit).ToList();
-        var today = new { date = now.ToString("yyyy-MM-dd"), all = todayLaps.Count, clean = todayLaps.Count(l => l.IsValid) };
-        return J(new { today, days, potential, offtrack, cleanLaps = clean.Count });
+        // 고른 날(기본 오늘): 피트 랩(아웃·인 랩)을 뺀 랩 수, 그중 정상 랩 수, 그날 랩 전부
+        var pick = DateTime.TryParse(date, out var dp) ? dp.Date : now.Date;
+        var dayAll = laps.Where(l => l.RecordedAt.Date == pick).ToList();
+        var dayRun = dayAll.Where(l => !l.IsPit).ToList();
+        var dayClean = dayAll.Where(l => l.IsClean).Select(l => l.LapTimeMs).Order().ToList();
+        var day = new
+        {
+            date = pick.ToString("yyyy-MM-dd"), today = pick == now.Date, all = dayRun.Count, clean = dayRun.Count(l => l.IsValid),
+            best = dayClean.Count > 0 ? dayClean[0] : (int?)null,
+            top5 = dayClean.Count > 0 ? (int)Math.Round(dayClean.Take(5).Average()) : (int?)null, topN = Math.Min(5, dayClean.Count),
+            laps = dayAll.Select(l => Lap(l, now)),
+        };
+        // 고를 수 있는 날: 기록이 있는 날 (최근 날부터) + 오늘
+        var dates = laps.GroupBy(l => l.RecordedAt.Date).Select(g => (Date: g.Key, Laps: g.Count(l => !l.IsPit)))
+            .Append((Date: now.Date, Laps: 0)).GroupBy(x => x.Date).Select(g => new { date = g.Key.ToString("yyyy-MM-dd"), laps = g.Sum(x => x.Laps), today = g.Key == now.Date })
+            .OrderByDescending(x => x.date).ToList();
+        return J(new { day, dates, days, potential, offtrack, cleanLaps = clean.Count });
     }
 
     /// <summary>두 랩 비교: 주행 기록 두 개, 도미넌스, 섹터 경계, 코너와 코너별 비교, 서킷 머리글.</summary>

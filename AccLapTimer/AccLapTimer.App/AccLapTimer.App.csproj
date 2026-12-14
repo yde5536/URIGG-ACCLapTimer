@@ -13,7 +13,7 @@
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <AssemblyName>AccLapTimer</AssemblyName>
     <Product>ACC 랩타임 기록기</Product>
-    <Version>0.14.3</Version>
+    <Version>0.15.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
