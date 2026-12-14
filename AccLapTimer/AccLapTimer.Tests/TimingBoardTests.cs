@@ -1,4 +1,4 @@
-using AccLapTimer.Core;
+﻿using AccLapTimer.Core;
 
 namespace AccLapTimer.Tests;
 
@@ -107,5 +107,23 @@ public class TimingBoardMiniTests : IDisposable
         var v = board.Update(new LiveState(GameState.Live, "monza", "car", "PRACTICE", "", 3, 50, 0, [], true, SessionId: sid, Position: 0.0005f), now);
         Assert.False(v.Running);
         Assert.All(v.Minis, m => Assert.Equal(Pace.Yellow, m));
+    }
+
+    [Fact]
+    public void PitLapResult_HasNoDeltaToTarget()
+    {
+        var store = new LapStore(Path.Combine(_dir, "laps3.db"));
+        var now = DateTime.Now;
+        long old = store.CreateSession(now.AddHours(-1), "monza", "car", "PRACTICE");
+        store.InsertLap(new LapRecord(now.AddHours(-1), "monza", "car", "PRACTICE", "p", 2, 107499, [35000, 37000, 35499], true, false, null, 1), old, false);
+        var board = new TimingBoard(store);
+        long sid = store.CreateSession(now, "monza", "car", "PRACTICE");
+        board.Update(new LiveState(GameState.Live, "monza", "car", "PRACTICE", "", 1, 1000, 0, [], true, SessionId: sid, Position: 0.5f), now);
+        // 차고에서 나온 아웃 랩(125초)이 끝났다: 개인 최고 107.499와 비교한 +17.501을 보여 주면 안 된다
+        var outLap = new LapRecord(now, "monza", "car", "PRACTICE", "p", 1, 125000, [45000, 40000, 40000], true, true, null, 1);
+        board.OnLapSaved(new LapSaved(outLap, store.InsertLap(outLap, sid, false), sid, null, false), now);
+        var v = board.Update(new LiveState(GameState.Live, "monza", "car", "PRACTICE", "", 2, 500, 0, [], true, SessionId: sid, Position: 0.01f), now);
+        Assert.False(v.Running);
+        Assert.Null(v.DeltaMs);
     }
 }

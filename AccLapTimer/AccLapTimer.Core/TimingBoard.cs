@@ -107,7 +107,8 @@ public sealed class TimingBoard(LapStore store)
                 pace[i] = clean ? Judge(sm[i], _bestSec[i], _prevSec[i]) : Pace.None;
             }
         var lapPace = clean ? Judge(r.LapTimeMs, _bestLap, _prevLap) : Pace.None;
-        float? final = Target is int tgt ? r.LapTimeMs - tgt : null;     // 이 랩 전 목표와의 차이
+        // 이 랩 전 목표와의 차이. 피트를 거친 랩(아웃 랩·인 랩)은 목표와 비교할 의미가 없어 내지 않는다
+        float? final = Target is int tgt && !r.IsPitLap ? r.LapTimeMs - tgt : null;
         var view = Decorate(new TimingView(true, r.LapNumber, r.LapTimeMs, false, r.IsValid, final, sectors, pace, 3,
             MiniPaces(cross, r.LapTimeMs, clean), lapPace, r.IsValid ? (r.IsPitLap ? "피트 랩" : "") : "무효 랩"));
         _finished = null;
