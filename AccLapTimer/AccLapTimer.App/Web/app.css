@@ -45,6 +45,13 @@ nav button.on { color: var(--ink); font-weight: 600; border-bottom-color: var(--
 .icon.on { color: var(--blue); }
 .icon svg { width: 18px; height: 18px; }
 
+/* 맨 위로 버튼: 조금 내리면 오른쪽 아래에 나타난다 */
+#topBtn { position: fixed; right: max(20px, env(safe-area-inset-right)); bottom: max(20px, env(safe-area-inset-bottom)); z-index: 20;
+  width: 46px; height: 46px; border-radius: 50%; border: 1px solid var(--input); background: #22272E; color: var(--ink);
+  display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,.45);
+  opacity: 0; transform: translateY(10px); pointer-events: none; transition: opacity .18s, transform .18s; }
+#topBtn.on { opacity: 1; transform: none; pointer-events: auto; }
+#topBtn:hover { background: #2B313A; }
 main { flex: 1; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 .page { max-width: calc(1280px + var(--pad) * 2); margin: 0 auto; padding: 24px var(--pad) 40px;
   padding-left: max(var(--pad), env(safe-area-inset-left)); padding-right: max(var(--pad), env(safe-area-inset-right));

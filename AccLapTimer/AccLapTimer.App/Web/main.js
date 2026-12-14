@@ -76,6 +76,10 @@ function setupFullscreen() {
 // ---------- 시작 ----------
 for (const b of $$('#tabs button')) b.onclick = () => show(b.dataset.tab);
 $('#gearBtn').onclick = () => show('settings');
+// 맨 위로: 화면 높이의 절반 넘게 내리면 보인다 (모든 탭)
+const topBtn = $('#topBtn');
+main.addEventListener('scroll', () => topBtn.classList.toggle('on', main.scrollTop > main.clientHeight * 0.5), { passive: true });
+topBtn.onclick = () => main.scrollTo({ top: 0, behavior: 'smooth' });
 const wb = $('#widgetBtn');
 wb.hidden = !PC;
 wb.onclick = async () => { await set('widget', !live.widget); };
