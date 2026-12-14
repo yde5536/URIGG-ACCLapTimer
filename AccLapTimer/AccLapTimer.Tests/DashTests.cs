@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+﻿using System.Buffers.Binary;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
@@ -132,37 +132,93 @@ public class DashTests
     }
 
     [Fact]
-    public async Task DashServer_ServesPageAndStreamsFrames()
+    public async Task WebServer_ServesPageAndStreamsFrames()
     {
-        using var server = new DashServer(new() { ["/index.html"] = ("text/html; charset=utf-8", "<html>대시</html>"u8.ToArray()) })
+        using var server = new WebServer(new() { ["/index.html"] = ("text/html; charset=utf-8", "<html>대시</html>"u8.ToArray()) })
         {
-            FrameSource = () => "{\"state\":\"menu\"}",
+            DashSource = () => "{\"state\":\"menu\"}",
             Track = "{\"id\":\"monza\"}",
         };
-        server.Start(0, localOnly: true);   // 빈 포트 아무거나, 이 PC 안에서만
+        server.StartLocal();   // 빈 포트 아무거나, 이 PC 안에서만
 
-        string page = await Get(server.Port, "/", untilEnd: true);
+        string page = await Get(server.LocalPort, "/", untilEnd: true);
         Assert.StartsWith("HTTP/1.1 200", page);
         Assert.Contains("<html>대시</html>", page);
-        Assert.StartsWith("HTTP/1.1 404", await Get(server.Port, "/nothing", untilEnd: true));
+        Assert.StartsWith("HTTP/1.1 404", await Get(server.LocalPort, "/nothing", untilEnd: true));
 
-        string events = await Get(server.Port, "/events", untilEnd: false);
+        string events = await Get(server.LocalPort, "/events", untilEnd: false);
         Assert.Contains("text/event-stream", events);
         Assert.Contains("event: track\ndata: {\"id\":\"monza\"}", events);
         Assert.Contains("data: {\"state\":\"menu\"}", events);
     }
 
     [Fact]
-    public async Task DashServer_RejectsWrongKey()
+    public async Task WebServer_RejectsWrongKey()
     {
-        using var server = new DashServer(new() { ["/index.html"] = ("text/html", "<html></html>"u8.ToArray()) }) { Key = "abc23456" };
-        server.Start(0, localOnly: true);
-        Assert.StartsWith("HTTP/1.1 403", await Get(server.Port, "/", untilEnd: true));
-        Assert.StartsWith("HTTP/1.1 403", await Get(server.Port, "/events?k=wrong", untilEnd: true));
-        Assert.StartsWith("HTTP/1.1 200", await Get(server.Port, "/?k=abc23456", untilEnd: true));
-        Assert.Equal(8, DashServer.NewKey().Length);
-        Assert.True(DashServer.IsPrivate(System.Net.IPAddress.Parse("192.168.137.1")));
-        Assert.False(DashServer.IsPrivate(System.Net.IPAddress.Parse("218.53.229.140")));
+        using var server = new WebServer(new()
+        {
+            ["/index.html"] = ("text/html", "<html></html>"u8.ToArray()),
+            ["/app/app.js"] = ("text/javascript", "1"u8.ToArray()),
+        }) { Key = "abc23456" };
+        server.StartLocal();
+        Assert.StartsWith("HTTP/1.1 403", await Get(server.LocalPort, "/", untilEnd: true));
+        Assert.StartsWith("HTTP/1.1 403", await Get(server.LocalPort, "/events?k=wrong", untilEnd: true));
+        Assert.StartsWith("HTTP/1.1 403", await Get(server.LocalPort, "/api/combos", untilEnd: true));
+        Assert.StartsWith("HTTP/1.1 200", await Get(server.LocalPort, "/?k=abc23456", untilEnd: true));
+        Assert.StartsWith("HTTP/1.1 200", await Get(server.LocalPort, "/app/app.js", untilEnd: true));   // 기록이 없는 파일은 키 없이
+        Assert.Equal(8, WebServer.NewKey().Length);
+        Assert.True(WebServer.IsPrivate(System.Net.IPAddress.Parse("192.168.137.1")));
+        Assert.False(WebServer.IsPrivate(System.Net.IPAddress.Parse("218.53.229.140")));
+    }
+
+    [Fact]
+    public async Task WebServer_RoutesApiAndAnnouncesChanges()
+    {
+        WebRequest? seen = null;
+        using var server = new WebServer([])
+        {
+            Key = "k2345678",
+            LiveSource = () => "{\"state\":\"wait\"}",
+            Api = r => { seen = r; return Task.FromResult(WebResponse.Json("{\"ok\":true}")); },
+        };
+        server.StartLocal();
+        string res = await Send(server.LocalPort, "POST", "/api/set?k=k2345678", "{\"name\":\"pbSound\",\"value\":true}");
+        Assert.StartsWith("HTTP/1.1 200", res);
+        Assert.Contains("{\"ok\":true}", res);
+        Assert.Equal("POST", seen!.Method);
+        Assert.Equal("/api/set", seen.Path);
+        Assert.False(seen.Remote);
+        Assert.Contains("pbSound", seen.Body);
+
+        // 기록이 바뀌면 열린 앱 화면에 "changed"를 보낸다
+        using var c = new TcpClient();
+        await c.ConnectAsync("127.0.0.1", server.LocalPort);
+        var s = c.GetStream();
+        await s.WriteAsync(Encoding.ASCII.GetBytes("GET /api/live?k=k2345678 HTTP/1.1\r\nHost: x\r\n\r\n"));
+        var sb = new StringBuilder();
+        var buf = new byte[8192];
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        bool notified = false;
+        while (!sb.ToString().Contains("event: changed"))
+        {
+            int n = await s.ReadAsync(buf, cts.Token);
+            if (n == 0) break;
+            sb.Append(Encoding.UTF8.GetString(buf, 0, n));
+            if (!notified && sb.ToString().Contains("data: {\"state\":\"wait\"}")) { server.NotifyChanged(); notified = true; }
+        }
+        Assert.Contains("event: changed", sb.ToString());
+    }
+
+    private static async Task<string> Send(int port, string method, string path, string body)
+    {
+        using var c = new TcpClient();
+        await c.ConnectAsync("127.0.0.1", port);
+        var s = c.GetStream();
+        var bytes = Encoding.UTF8.GetBytes(body);
+        await s.WriteAsync(Encoding.ASCII.GetBytes($"{method} {path} HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: {bytes.Length}\r\n\r\n"));
+        await s.WriteAsync(bytes);
+        using var r = new StreamReader(s, Encoding.UTF8);
+        return await r.ReadToEndAsync();
     }
 
     /// <summary>요청을 보내고 응답을 읽는다. untilEnd가 아니면 프레임이 올 때까지 잠깐만 읽는다 (이벤트 흐름은 끝나지 않으므로).</summary>

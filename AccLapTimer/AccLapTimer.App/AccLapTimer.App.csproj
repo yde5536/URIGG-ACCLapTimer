@@ -13,16 +13,17 @@
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <AssemblyName>AccLapTimer</AssemblyName>
     <Product>ACC 랩타임 기록기</Product>
-    <Version>0.9.0</Version>
+    <Version>0.10.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
     <Resource Include="Assets\logo.png" />
-    <EmbeddedResource Include="Dash\index.html" LogicalName="Dash.index.html" />
-    <EmbeddedResource Include="Dash\nosleep.mp4" LogicalName="Dash.nosleep.mp4" />
+    <EmbeddedResource Include="Dash\*" LogicalName="Dash.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Web\*" LogicalName="Web.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
     <PackageReference Include="QRCoder" Version="1.9.0" />
   </ItemGroup>
 

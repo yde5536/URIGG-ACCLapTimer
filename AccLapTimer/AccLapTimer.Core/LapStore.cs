@@ -198,6 +198,9 @@ public sealed class LapStore
         QueryLaps($"WHERE l.track=$t AND l.car_model=$c AND {Clean} AND EXISTS(SELECT 1 FROM lap_traces t WHERE t.lap_id=l.id) ORDER BY l.lap_time_ms LIMIT 1",
             ("$t", track), ("$c", car)).FirstOrDefault();
 
+    /// <summary>랩 하나.</summary>
+    public LapRow? Lap(long id) => QueryLaps("WHERE l.id=$id", ("$id", id)).FirstOrDefault();
+
     /// <summary>이 서킷에서 주행 기록이 있는 가장 빠른 랩 (차량 무관, 대시보드 지도용).</summary>
     public LapRow? BestLapWithTraceOnTrack(string track) =>
         QueryLaps($"WHERE l.track=$t AND {Clean} AND EXISTS(SELECT 1 FROM lap_traces t WHERE t.lap_id=l.id) ORDER BY l.lap_time_ms LIMIT 1",

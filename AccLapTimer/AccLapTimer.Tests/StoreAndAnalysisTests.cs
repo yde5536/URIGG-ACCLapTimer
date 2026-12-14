@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+﻿using System.Buffers.Binary;
 using System.Text;
 using AccLapTimer.Core;
 using AccLapTimer.Core.Shm;
@@ -37,6 +37,44 @@ public class StoreAndAnalysisTests : IDisposable
     private static LapRecord Lap(int n, int ms, bool valid = true, bool pit = false, int[]? sectors = null, LapTrace? trace = null,
         string track = "monza", DateTime? at = null) =>
         new(at ?? DateTime.Now, track, "ferrari_296_gt3", "PRACTICE", "p", n, ms, sectors, valid, pit, trace, 1);
+
+    [Fact]
+    public void WebData_BuildsScreensFromStore()
+    {
+        var store = new LapStore(Path.Combine(_dir, "web.db"));
+        long sid = store.CreateSession(DateTime.Now, "monza", "ferrari_296_gt3", "PRACTICE");
+        long a = store.InsertLap(Lap(1, 108000, sectors: [35000, 40000, 33000], trace: MakeTrace(108000)), sid, true);
+        long b = store.InsertLap(Lap(2, 107000, sectors: [34500, 39500, 33000], trace: MakeTrace(107000, p => p < 0.5f ? 1.1f : 1f)), sid, true);
+        store.InsertLap(Lap(3, 106000, valid: false), sid, true);
+
+        using var combos = System.Text.Json.JsonDocument.Parse(WebData.Combos(store));
+        Assert.Equal(0, combos.RootElement.GetProperty("compare").GetInt32());
+        Assert.Equal("monza", combos.RootElement.GetProperty("list")[0].GetProperty("track").GetString());
+
+        using var drive = System.Text.Json.JsonDocument.Parse(WebData.Drive(store, "", "", null));   // 게임 전: 가장 최근 세션
+        Assert.Equal(sid, drive.RootElement.GetProperty("sessionId").GetInt64());
+        Assert.Equal(107000, drive.RootElement.GetProperty("best").GetInt32());
+        Assert.Equal(3, drive.RootElement.GetProperty("laps").GetArrayLength());
+        Assert.Equal("무효 (트랙 이탈)", drive.RootElement.GetProperty("laps")[0].GetProperty("status").GetString());
+
+        using var rec = System.Text.Json.JsonDocument.Parse(WebData.Records(store, "monza", "ferrari_296_gt3", false));
+        Assert.Equal(2, rec.RootElement.GetProperty("laps").GetArrayLength());     // 무효 랩은 빼고
+
+        using var ses = System.Text.Json.JsonDocument.Parse(WebData.Sessions(store, null, null));
+        Assert.Equal("Monza", ses.RootElement.GetProperty("sessions")[0].GetProperty("trackName").GetString());
+
+        using var list = System.Text.Json.JsonDocument.Parse(WebData.CompareList(store, "monza", "ferrari_296_gt3"));
+        Assert.Equal(2, list.RootElement.GetProperty("laps").GetArrayLength());
+        Assert.Equal(1, list.RootElement.GetProperty("sessions").GetArrayLength());
+
+        using var cmp = System.Text.Json.JsonDocument.Parse(WebData.Compare(store, a, b));
+        var r = cmp.RootElement;
+        Assert.True(r.GetProperty("ok").GetBoolean());
+        Assert.Equal(1000, r.GetProperty("dom").GetProperty("lapDiff").GetInt32());
+        Assert.Equal(LapTrace.DefaultPoints, r.GetProperty("ta").GetProperty("x").GetArrayLength());
+        Assert.Equal(2, r.GetProperty("sectorIdx").GetArrayLength());
+        Assert.False(System.Text.Json.JsonDocument.Parse(WebData.Compare(store, a, 999)).RootElement.GetProperty("ok").GetBoolean());
+    }
 
     [Fact]
     public void Store_SavesLapsSessionsAndTraces()

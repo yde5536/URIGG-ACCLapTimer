@@ -1,0 +1,10 @@
+{
+  "name": "ACC 랩타임 기록기",
+  "short_name": "랩타임 기록기",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "background_color": "#0F1113",
+  "theme_color": "#13161A",
+  "scope": "/app/",
+  "icons": [{ "src": "icon.png", "sizes": "256x256", "type": "image/png", "purpose": "any" }]
+}

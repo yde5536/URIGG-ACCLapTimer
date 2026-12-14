@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Media;
 using System.Text.Json;
 using AccLapTimer.Core;
@@ -62,7 +62,7 @@ public sealed class AppServices : IDisposable
     public Updater Updater { get; } = new();
     public PurpleWatcher Purple { get; private set; } = null!;
     public TimingBoard Timing { get; private set; } = null!;
-    public DashServer Dash { get; } = new(DashFiles());
+    public WebServer Web { get; } = new(WebFiles());
 
     private volatile TimingView? _dashTiming;
     private volatile DashTrack? _dashTrack;
@@ -84,7 +84,7 @@ public sealed class AppServices : IDisposable
     public AppServices()
     {
         OpenStore(Settings.DbPath);
-        if (Settings.DashEnabled) SetDash(true);
+        StartWeb();
     }
 
     private void OpenStore(string path)
@@ -101,6 +101,7 @@ public sealed class AppServices : IDisposable
             if (Purple.OnLapSaved(e) && Settings.PurpleSound && !pbChime) Sound.PlayPurple();
             Timing.OnLapSaved(e, DateTime.Now);
             DashLapSaved();
+            Web.NotifyChanged();
             LapSaved?.Invoke(e);
         });
         Recorder.Error += ex => System.Diagnostics.Debug.WriteLine(ex);
@@ -121,38 +122,53 @@ public sealed class AppServices : IDisposable
         Settings.Save();
         OpenStore(newPath);
         _dashTrackKey = null;
-        DataChanged?.Invoke();
+        NotifyDataChanged();
     }
 
-    public void NotifyDataChanged() => DataChanged?.Invoke();
+    public void NotifyDataChanged() { Web.NotifyChanged(); DataChanged?.Invoke(); }
 
-    // ---- 휴대폰 대시보드 ----
+    // ---- 앱 화면·휴대폰 대시보드 서버 ----
 
-    private static Dictionary<string, (string, byte[])> DashFiles()
+    /// <summary>
+    /// 내장 파일: 휴대폰 대시보드(Dash/)와 앱 화면(Web/). 리소스 이름 "Dash.xxx" → "/xxx", "Web.xxx" → "/app/xxx".
+    /// </summary>
+    private static Dictionary<string, (string, byte[])> WebFiles()
     {
-        byte[] Res(string name)
+        var asm = typeof(AppServices).Assembly;
+        var files = new Dictionary<string, (string, byte[])>();
+        foreach (var name in asm.GetManifestResourceNames())
         {
-            using var s = typeof(AppServices).Assembly.GetManifestResourceStream(name)!;
+            string? path = name.StartsWith("Dash.") ? "/" + name[5..] : name.StartsWith("Web.") ? "/app/" + name[4..] : null;
+            if (path == null) continue;
+            using var s = asm.GetManifestResourceStream(name)!;
             using var ms = new MemoryStream();
             s.CopyTo(ms);
-            return ms.ToArray();
+            string type = Path.GetExtension(path).ToLowerInvariant() switch
+            {
+                ".html" => "text/html; charset=utf-8", ".js" => "text/javascript; charset=utf-8", ".css" => "text/css; charset=utf-8",
+                ".json" => "application/manifest+json; charset=utf-8", ".png" => "image/png", ".mp4" => "video/mp4", _ => "application/octet-stream",
+            };
+            files[path] = (type, ms.ToArray());
         }
-        return new()
-        {
-            ["/index.html"] = ("text/html; charset=utf-8", Res("Dash.index.html")),
-            ["/nosleep.mp4"] = ("video/mp4", Res("Dash.nosleep.mp4")),
-        };
+        return files;
     }
 
-    /// <summary>대시보드 서버를 켜거나 끈다. 켜지 못하면(포트 사용 중 등) 오류 문장을 돌려준다.</summary>
+    private void StartWeb()
+    {
+        if (Settings.DashKey.Length < 6) { Settings.DashKey = WebServer.NewKey(); Settings.Save(); }
+        Web.Key = Settings.DashKey;
+        Web.DashSource = () => DashFrame.Build(Recorder.State, Recorder.Telemetry, _dashTiming, _dashTrack);
+        Web.LiveSource = () => WebData.Live(Recorder.State, Settings.ShowWidget);
+        Web.StartLocal();
+        if (Settings.DashEnabled) SetDash(true);
+    }
+
+    /// <summary>다른 기기 접속(휴대폰 대시보드·태블릿 앱 화면)을 켜거나 끈다. 켜지 못하면(포트 사용 중 등) 오류 문장을 돌려준다.</summary>
     public string? SetDash(bool on)
     {
-        Dash.Stop();
+        Web.StopLan();
         if (!on) return null;
-        Dash.FrameSource = () => DashFrame.Build(Recorder.State, Recorder.Telemetry, _dashTiming, _dashTrack);
-        if (Settings.DashKey.Length < 6) { Settings.DashKey = DashServer.NewKey(); Settings.Save(); }
-        Dash.Key = Settings.DashKey;
-        try { Dash.Start(Settings.DashPort); return null; }
+        try { Web.StartLan(Settings.DashPort); return null; }
         catch (System.Net.Sockets.SocketException ex)
         {
             return ex.SocketErrorCode == System.Net.Sockets.SocketError.AddressAlreadyInUse
@@ -161,10 +177,18 @@ public sealed class AppServices : IDisposable
         }
     }
 
+    /// <summary>접속 키를 새로 만든다 (이미 열린 다른 기기 화면은 다음 접속 때 막힌다).</summary>
+    public void NewKey()
+    {
+        Settings.DashKey = WebServer.NewKey();
+        Settings.Save();
+        Web.Key = Settings.DashKey;
+    }
+
     /// <summary>화면 타이머(0.1초마다)가 부른다: 타이밍 계산을 넘겨주고, 서킷이 바뀌면 지도를 새로 만든다.</summary>
     public void DashTick(LiveState st, TimingView tv)
     {
-        if (!Dash.Running) return;
+        if (Web.DashClients == 0) return;
         _dashTiming = tv;
         if (st.State is not (GameState.Live or GameState.Pause) || st.Track.Length == 0) return;
         string key = st.Track + "|" + st.Car;
@@ -175,7 +199,7 @@ public sealed class AppServices : IDisposable
         var row = Store.BestLapWithTrace(st.Track, st.Car) ?? Store.BestLapWithTraceOnTrack(st.Track);
         var track = DashTrack.Build(st.Track, row == null ? null : Store.LoadTrace(row.Id));
         _dashTrack = track;
-        Dash.Track = track?.Json ?? "null";
+        Web.Track = track?.Json ?? "null";
     }
 
     /// <summary>랩이 저장되면: 지도가 아직 없던 서킷이면 방금 랩으로 다시 만든다.</summary>
@@ -207,7 +231,7 @@ public sealed class AppServices : IDisposable
 
     public void Dispose()
     {
-        Dash.Dispose();
+        Web.Dispose();
         Recorder.Dispose();
     }
 }

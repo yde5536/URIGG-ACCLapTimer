@@ -142,6 +142,10 @@ public static class Dominance
 
 public static class Format
 {
+    /// <summary>랩 상태 글: 유효, 무효 (트랙 이탈), 피트 랩 등.</summary>
+    public static string LapStatus(LapRow l) =>
+        !l.IsValid ? (l.IsPit ? "무효 · 피트" : "무효 (트랙 이탈)") : l.IsPit ? (l.LapNumber <= 1 ? "피트 아웃 랩" : "피트 랩") : "유효";
+
     /// <summary>밀리초를 m:ss.mmm (1분 미만은 ss.mmm) 형식으로.</summary>
     public static string Lap(double? ms)
     {
