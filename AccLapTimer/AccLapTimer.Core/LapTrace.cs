@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+﻿using System.Buffers.Binary;
 
 namespace AccLapTimer.Core;
 
@@ -60,11 +60,11 @@ public sealed class LapTrace
             .OrderBy(s => s.TimeMs)
             .ToList();
 
-        // 위치와 시간이 함께 늘어나는 점만 남긴다 (되감기·튐 제거)
-        var clean = new List<TraceSample>(list.Count);
-        foreach (var s in list)
-            if (clean.Count == 0 || (s.Position > clean[^1].Position && s.TimeMs > clean[^1].TimeMs))
-                clean.Add(s);
+        // 위치와 시간이 함께 늘어나는 점만 남긴다 (되감기·튐 제거).
+        // 앞 점보다 큰 것만 차례로 남기면, 게임이 한 번 엉뚱하게 앞선 위치(예: 0.25 → 0.88)를 보내는 순간
+        // 그 뒤 실제 점들이 모두 버려져 기록이 망가진다 (몬차 핫랩 첫 랩에서 실제로 생김).
+        // 그래서 가장 많은 점이 남는 증가 순서(최장 증가 부분열)를 고른다: 튄 점 하나만 빠진다.
+        var clean = LongestIncreasing(list);
         if (clean.Count < 50) return null;
         // 트랙의 대부분을 덮어야 비교할 의미가 있다
         if (clean[0].Position > 0.05f || clean[^1].Position < 0.95f) return null;
@@ -103,7 +103,49 @@ public sealed class LapTrace
             t.Gas[i] = a.Gas + (b.Gas - a.Gas) * k;
             t.Brake[i] = a.Brake + (b.Brake - a.Brake) * k;
         }
-        return t;
+        return t.LooksBroken ? null : t;
+    }
+
+    /// <summary>시간순 샘플에서 위치·시간이 모두 늘어나는 가장 긴 부분열.</summary>
+    private static List<TraceSample> LongestIncreasing(List<TraceSample> list)
+    {
+        // 같은 시각의 중복 샘플은 첫 것만
+        var xs = new List<TraceSample>(list.Count);
+        foreach (var s in list) if (xs.Count == 0 || s.TimeMs > xs[^1].TimeMs) xs.Add(s);
+        int n = xs.Count;
+        var tailIdx = new List<int>();          // 길이 k+1인 증가열의 마지막 점 (위치가 가장 작은 것)
+        var prev = new int[n];
+        for (int i = 0; i < n; i++)
+        {
+            float p = xs[i].Position;
+            int lo = 0, hi = tailIdx.Count;
+            while (lo < hi) { int mid = (lo + hi) / 2; if (xs[tailIdx[mid]].Position < p) lo = mid + 1; else hi = mid; }
+            prev[i] = lo > 0 ? tailIdx[lo - 1] : -1;
+            if (lo == tailIdx.Count) tailIdx.Add(i); else tailIdx[lo] = i;
+        }
+        var result = new List<TraceSample>(tailIdx.Count);
+        for (int i = tailIdx.Count > 0 ? tailIdx[^1] : -1; i >= 0; i = prev[i]) result.Add(xs[i]);
+        result.Reverse();
+        return result;
+    }
+
+    /// <summary>
+    /// 망가진 기록인지: 이웃한 칸 10개 이상(트랙의 1%)을 사실상 시간 0으로 지나간 구간이 있으면.
+    /// 실제 차는 그렇게 빠를 수 없으므로 위치 값이 튀어 중간 점들이 빠진 것이다.
+    /// 이런 기록을 기준으로 쓰면 델타가 1초에 1초씩 커지고, 이론 최고가 너무 빠르게 나온다.
+    /// </summary>
+    public bool LooksBroken
+    {
+        get
+        {
+            int run = 0;
+            for (int i = 1; i < Points; i++)
+            {
+                run = Time[i] - Time[i - 1] < 5 ? run + 1 : 0;
+                if (run >= 10) return true;
+            }
+            return false;
+        }
     }
 
     /// <summary>DB 저장용 바이트 (float 6개 × 점 수, 리틀 엔디언).</summary>

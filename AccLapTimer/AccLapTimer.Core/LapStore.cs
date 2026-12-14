@@ -74,6 +74,35 @@ public sealed class LapStore
         using var c = Open();
         Exec(c, Schema);
         Migrate(c);
+        SetAsideBrokenTraces(c);
+    }
+
+    /// <summary>
+    /// 예전 버전이 위치 값이 튄 랩에서 망가진 주행 기록을 저장한 적이 있다 (LapTrace.LooksBroken).
+    /// 한 번만 훑어서 그런 기록을 lap_traces_broken 표로 옮긴다: 지우지 않고 남겨 두되 델타·비교·이론 최고에는 쓰지 않는다.
+    /// </summary>
+    private static void SetAsideBrokenTraces(SqliteConnection c)
+    {
+        long version;
+        using (var cmd = c.CreateCommand()) { cmd.CommandText = "PRAGMA user_version"; version = (long)cmd.ExecuteScalar()!; }
+        if (version >= 1) return;
+        var broken = new List<long>();
+        using (var cmd = c.CreateCommand())
+        {
+            cmd.CommandText = "SELECT lap_id, points, data FROM lap_traces";
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+                if (LapTrace.Deserialize((byte[])r[2], r.GetInt32(1)).LooksBroken) broken.Add(r.GetInt64(0));
+        }
+        using var tx = c.BeginTransaction();
+        Exec(c, "CREATE TABLE IF NOT EXISTS lap_traces_broken (lap_id INTEGER PRIMARY KEY, points INTEGER NOT NULL, data BLOB NOT NULL)");
+        foreach (var id in broken)
+        {
+            Exec(c, "INSERT OR REPLACE INTO lap_traces_broken SELECT lap_id, points, data FROM lap_traces WHERE lap_id=$id", ("$id", id));
+            Exec(c, "DELETE FROM lap_traces WHERE lap_id=$id", ("$id", id));
+        }
+        Exec(c, "PRAGMA user_version = 1");
+        tx.Commit();
     }
 
     private SqliteConnection Open()
@@ -181,7 +210,7 @@ public sealed class LapStore
             cmd.Parameters.AddWithValue("$sid", sessionId);
             id = (long)cmd.ExecuteScalar()!;
         }
-        if (saveTrace && r.Trace != null)
+        if (saveTrace && r.Trace != null && !r.Trace.LooksBroken)
             Exec(c, "INSERT INTO lap_traces (lap_id, points, data) VALUES ($id,$n,$d)",
                 ("$id", id), ("$n", r.Trace.Points), ("$d", r.Trace.Serialize()));
         tx.Commit();
@@ -283,6 +312,7 @@ public sealed class LapStore
         using var c = Open();
         using var tx = c.BeginTransaction();
         Exec(c, "DELETE FROM lap_traces WHERE lap_id IN (SELECT id FROM laps WHERE session_id=$s)", ("$s", sessionId));
+        Exec(c, "DELETE FROM lap_traces_broken WHERE lap_id IN (SELECT id FROM laps WHERE session_id=$s)", ("$s", sessionId));
         Exec(c, "DELETE FROM laps WHERE session_id=$s", ("$s", sessionId));
         Exec(c, "DELETE FROM sessions WHERE id=$s", ("$s", sessionId));
         tx.Commit();

@@ -77,6 +77,53 @@ public class StoreAndAnalysisTests : IDisposable
     }
 
     [Fact]
+    public void Trace_IgnoresSinglePositionSpike()
+    {
+        // 게임이 한 번 엉뚱하게 앞선 위치(0.25 → 0.88)를 보내도 그 뒤 실제 점들이 버려지면 안 된다
+        var raw = new List<TraceSample>();
+        for (int i = 0; i < 2000; i++)
+        {
+            float p = i / 2000f;
+            raw.Add(new TraceSample(i == 500 ? 0.88f : p, (int)(p * 120000), MathF.Cos(p * 6.283f) * 100, MathF.Sin(p * 6.283f) * 100, 200, 1, 0));
+        }
+        var t = LapTrace.Build(raw, 120000)!;
+        Assert.NotNull(t);
+        Assert.False(t.LooksBroken);
+        Assert.InRange(t.TimeAt(0.5f), 59500, 60500);   // 절반 지점 = 60초 (예전에는 약 30초에 멈춰 있었다)
+    }
+
+    [Fact]
+    public void Store_SetsAsideBrokenTracesOnce()
+    {
+        string path = Path.Combine(_dir, "broken.db");
+        var store = new LapStore(path);
+        long sid = store.CreateSession(DateTime.Now, "monza", "ferrari_296_gt3", "HOTLAP");
+        long good = store.InsertLap(Lap(1, 108000, trace: MakeTrace(108000)), sid, true);
+        long bad = store.InsertLap(Lap(2, 107000, trace: MakeTrace(107000)), sid, true);
+
+        // 예전 버전이 저장한 망가진 기록 흉내: 25% 지점부터 88%까지 시간이 멈춤
+        var broken = MakeTrace(107000);
+        for (int i = 250; i < 880; i++) broken.Time[i] = broken.Time[250];
+        using (var c = new SqliteConnection($"Data Source={path}"))
+        {
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "UPDATE lap_traces SET data=$d WHERE lap_id=$id; PRAGMA user_version = 0;";
+            cmd.Parameters.AddWithValue("$d", broken.Serialize());
+            cmd.Parameters.AddWithValue("$id", bad);
+            cmd.ExecuteNonQuery();
+        }
+        LapStore.ReleaseFiles();
+
+        store = new LapStore(path);          // 다시 열 때 한 번 훑는다
+        Assert.Null(store.LoadTrace(bad));
+        Assert.NotNull(store.LoadTrace(good));
+        Assert.Equal(good, store.BestLapWithTrace("monza", "ferrari_296_gt3")!.Id);   // 더 빠르지만 망가진 랩은 기준에서 빠짐
+        Assert.False(store.Lap(bad)!.HasTrace);
+        store.DeleteSession(sid);
+    }
+
+    [Fact]
     public void Store_SavesLapsSessionsAndTraces()
     {
         var store = new LapStore(Path.Combine(_dir, "sub", "laps.db"));   // 없는 폴더도 만든다
