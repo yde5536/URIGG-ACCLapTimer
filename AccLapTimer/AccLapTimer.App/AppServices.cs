@@ -16,6 +16,10 @@ public sealed class AppSettings
     public bool AutoUpdate { get; set; } = true;
     public bool PurpleSound { get; set; } = true;
     public bool ShowWidget { get; set; }
+    public bool DashEnabled { get; set; }
+    public int DashPort { get; set; } = DashDefaultPort;
+    public string DashKey { get; set; } = "";
+    public const int DashDefaultPort = 8730;
     public double? WidgetLeft { get; set; }
     public double? WidgetTop { get; set; }
     public double? WindowWidth { get; set; }
@@ -58,6 +62,12 @@ public sealed class AppServices : IDisposable
     public Updater Updater { get; } = new();
     public PurpleWatcher Purple { get; private set; } = null!;
     public TimingBoard Timing { get; private set; } = null!;
+    public DashServer Dash { get; } = new(DashFiles());
+
+    private volatile TimingView? _dashTiming;
+    private volatile DashTrack? _dashTrack;
+    private string? _dashTrackKey;
+    private bool _dashTrackRetry;
 
     /// <summary>설치 프로그램으로 설치된 실행 파일인지 (개발 중 실행에서는 자동 업데이트를 하지 않는다).</summary>
     public static bool IsInstalled =>
@@ -71,7 +81,11 @@ public sealed class AppServices : IDisposable
 
     private readonly System.Windows.Threading.Dispatcher _ui = System.Windows.Application.Current.Dispatcher;
 
-    public AppServices() => OpenStore(Settings.DbPath);
+    public AppServices()
+    {
+        OpenStore(Settings.DbPath);
+        if (Settings.DashEnabled) SetDash(true);
+    }
 
     private void OpenStore(string path)
     {
@@ -86,6 +100,7 @@ public sealed class AppServices : IDisposable
             // 마지막 섹터는 랩이 끝나야 알 수 있다. 개인 최고 소리가 났으면 겹치지 않게 생략.
             if (Purple.OnLapSaved(e) && Settings.PurpleSound && !pbChime) Sound.PlayPurple();
             Timing.OnLapSaved(e, DateTime.Now);
+            DashLapSaved();
             LapSaved?.Invoke(e);
         });
         Recorder.Error += ex => System.Diagnostics.Debug.WriteLine(ex);
@@ -105,10 +120,69 @@ public sealed class AppServices : IDisposable
         Settings.DbPath = newPath;
         Settings.Save();
         OpenStore(newPath);
+        _dashTrackKey = null;
         DataChanged?.Invoke();
     }
 
     public void NotifyDataChanged() => DataChanged?.Invoke();
+
+    // ---- 휴대폰 대시보드 ----
+
+    private static Dictionary<string, (string, byte[])> DashFiles()
+    {
+        byte[] Res(string name)
+        {
+            using var s = typeof(AppServices).Assembly.GetManifestResourceStream(name)!;
+            using var ms = new MemoryStream();
+            s.CopyTo(ms);
+            return ms.ToArray();
+        }
+        return new()
+        {
+            ["/index.html"] = ("text/html; charset=utf-8", Res("Dash.index.html")),
+            ["/nosleep.mp4"] = ("video/mp4", Res("Dash.nosleep.mp4")),
+        };
+    }
+
+    /// <summary>대시보드 서버를 켜거나 끈다. 켜지 못하면(포트 사용 중 등) 오류 문장을 돌려준다.</summary>
+    public string? SetDash(bool on)
+    {
+        Dash.Stop();
+        if (!on) return null;
+        Dash.FrameSource = () => DashFrame.Build(Recorder.State, Recorder.Telemetry, _dashTiming, _dashTrack);
+        if (Settings.DashKey.Length < 6) { Settings.DashKey = DashServer.NewKey(); Settings.Save(); }
+        Dash.Key = Settings.DashKey;
+        try { Dash.Start(Settings.DashPort); return null; }
+        catch (System.Net.Sockets.SocketException ex)
+        {
+            return ex.SocketErrorCode == System.Net.Sockets.SocketError.AddressAlreadyInUse
+                ? $"포트 {Settings.DashPort}을(를) 다른 프로그램이 쓰고 있습니다. 다른 포트로 바꿔 주세요."
+                : ex.Message;
+        }
+    }
+
+    /// <summary>화면 타이머(0.1초마다)가 부른다: 타이밍 계산을 넘겨주고, 서킷이 바뀌면 지도를 새로 만든다.</summary>
+    public void DashTick(LiveState st, TimingView tv)
+    {
+        if (!Dash.Running) return;
+        _dashTiming = tv;
+        if (st.State is not (GameState.Live or GameState.Pause) || st.Track.Length == 0) return;
+        string key = st.Track + "|" + st.Car;
+        if (key == _dashTrackKey && !_dashTrackRetry) return;
+        _dashTrackKey = key;
+        _dashTrackRetry = false;
+        // 이 차의 주행 기록이 없으면 같은 서킷의 다른 차 기록으로 지도를 그린다
+        var row = Store.BestLapWithTrace(st.Track, st.Car) ?? Store.BestLapWithTraceOnTrack(st.Track);
+        var track = DashTrack.Build(st.Track, row == null ? null : Store.LoadTrace(row.Id));
+        _dashTrack = track;
+        Dash.Track = track?.Json ?? "null";
+    }
+
+    /// <summary>랩이 저장되면: 지도가 아직 없던 서킷이면 방금 랩으로 다시 만든다.</summary>
+    private void DashLapSaved()
+    {
+        if (_dashTrack == null) _dashTrackRetry = true;
+    }
 
     /// <summary>
     /// 자동 업데이트: 켜자마자, 그 뒤로 6시간마다 새 버전을 확인한다.
@@ -131,7 +205,11 @@ public sealed class AppServices : IDisposable
         }
     }
 
-    public void Dispose() => Recorder.Dispose();
+    public void Dispose()
+    {
+        Dash.Dispose();
+        Recorder.Dispose();
+    }
 }
 
 /// <summary>Windows 시작 시 자동 실행 (현재 사용자 Run 키, 관리자 권한 불필요).</summary>

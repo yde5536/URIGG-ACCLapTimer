@@ -69,6 +69,35 @@ try
     I(gfx, AccLayout.Graphics.IsValidLap, 1);
     I(gfx, AccLayout.Graphics.ActiveCars, 1);
     W(gfx, AccLayout.Graphics.TyreCompound, "dry_compound");
+    // 대시보드용 고정 값 (보조 장치·날씨·연료)
+    I(st, AccLayout.Static.MaxRpm, 8000); F(st, AccLayout.Static.MaxFuel, 120); I(st, AccLayout.Static.NumCars, 25);
+    I(gfx, AccLayout.Graphics.Tc, 3); I(gfx, AccLayout.Graphics.TcCut, 2); I(gfx, AccLayout.Graphics.Abs, 2); I(gfx, AccLayout.Graphics.EngineMap, 0);
+    F(phy, AccLayout.Physics.BrakeBias, 0.775f); F(phy, AccLayout.Physics.AirTemp, 22); F(phy, AccLayout.Physics.RoadTemp, 31);
+    I(gfx, AccLayout.Graphics.TrackGripStatus, 2); F(gfx, AccLayout.Graphics.FuelXLap, 3.21f);
+    var drive = Stopwatch.StartNew();
+    // 기어·rpm은 속도에서 흉내 낸다: 40km/h마다 한 단, 단 안에서 4000→8000rpm (96% 넘으면 변속 표시)
+    void Dash(double kmh, bool braking, int t, int lapMs, bool yellow)
+    {
+        double gameMs = drive.Elapsed.TotalMilliseconds * speed;
+        int gear = Math.Clamp(1 + (int)((kmh - 60) / 40), 1, 6);
+        double inBand = Math.Clamp((kmh - (60 + (gear - 1) * 40)) / 40, 0, 1);
+        I(phy, AccLayout.Physics.Gear, gear + 1);
+        I(phy, AccLayout.Physics.Rpm, (int)(4000 + 4000 * inBand));
+        float fuel = (float)Math.Max(0, 42.3 - gameMs / 108000 * 3.21);
+        F(phy, AccLayout.Physics.Fuel, fuel);
+        F(gfx, AccLayout.Graphics.FuelEstimatedLaps, fuel / 3.21f);
+        F(gfx, AccLayout.Graphics.SessionTimeLeft, (float)Math.Max(0, 25 * 60000 - gameMs));
+        double wave = Math.Sin(gameMs / 9000);
+        for (int k = 0; k < 4; k++)
+        {
+            F(phy, AccLayout.Physics.WheelsPressure + k * 4, (float)(27.2 + 0.3 * wave + (k < 2 ? 0.3 : -0.2)));
+            F(phy, AccLayout.Physics.TyreCoreTemp + k * 4, (float)(82 + 9 * wave + (k == 3 ? 12 : k * 2)));
+            F(phy, AccLayout.Physics.BrakeTemp + k * 4, (float)((k < 2 ? 420 : 320) + (braking ? 90 : 0) + 20 * wave));
+        }
+        I(gfx, AccLayout.Graphics.Flag, yellow ? 2 : 0);
+        I(gfx, AccLayout.Graphics.IEstimatedLapTime, lapMs);
+        I(gfx, AccLayout.Graphics.IDeltaLapTime, (int)(t * 0.002));
+    }
     I(gfx, AccLayout.Graphics.Status, AccLayout.StatusLive);
     int completed = 0, best = AccLayout.InvalidTime;
 
@@ -108,6 +137,7 @@ try
             double v = profile.SpeedAt(p);
             F(phy, AccLayout.Physics.SpeedKmh, (float)(120 + 140 * v));
             F(phy, AccLayout.Physics.Gas, v > 0.6 ? 1f : 0.4f); F(phy, AccLayout.Physics.Brake, v < 0.4 ? 0.8f : 0f);
+            Dash(120 + 140 * v, v < 0.4, t, lapMs, lap == 2 && invalidAt.HasValue && t >= invalidAt);
             Flush();
             Thread.Sleep(15);
         }

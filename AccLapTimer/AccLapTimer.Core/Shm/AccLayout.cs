@@ -18,9 +18,9 @@ public static class AccLayout
     public static readonly string StaticName = @"Local\acpmf_static" + Suffix;
 
     // 각 페이지에서 읽을 범위(이 바이트 수만큼만 복사한다)
-    public const int PhysicsSize = 32;
-    public const int GraphicsSize = 1412;
-    public const int StaticSize = 404;
+    public const int PhysicsSize = 592;     // currentMaxRpm(588)까지 (휴대폰 대시보드용 값 포함)
+    public const int GraphicsSize = 1588;   // gapBehind(1584)까지
+    public const int StaticSize = 420;     // maxFuel(416)까지
 
     public static class Physics
     {
@@ -28,6 +28,18 @@ public static class AccLayout
         public const int Gas = 4;
         public const int Brake = 8;
         public const int SpeedKmh = 28;
+        // 아래는 휴대폰 대시보드용
+        public const int Fuel = 12;                 // 남은 연료(L)
+        public const int Gear = 16;                 // 0 = 후진, 1 = 중립, 2 = 1단 …
+        public const int Rpm = 20;
+        public const int WheelsPressure = 88;       // float[4] psi (FL FR RL RR)
+        public const int TyreCoreTemp = 152;        // float[4] °C
+        public const int PitLimiterOn = 248;
+        public const int AirTemp = 288;
+        public const int RoadTemp = 292;
+        public const int BrakeTemp = 348;           // float[4] °C
+        public const int BrakeBias = 564;           // 0~1, 차마다 게임 화면 값과 차이가 있다 (BrakeBiasOffset)
+        public const int CurrentMaxRpm = 588;
     }
 
     public static class Graphics
@@ -52,6 +64,19 @@ public static class AccLayout
         public const int IsInPitLane = 1236;
         public const int IsValidLap = 1408;
         public const int MaxCars = 60;
+        // 아래는 휴대폰 대시보드용
+        public const int SessionTimeLeft = 152;   // float ms
+        public const int Flag = 1224;             // FlagName 참고
+        public const int Tc = 1268;
+        public const int TcCut = 1272;
+        public const int EngineMap = 1276;        // 0부터 (게임 화면은 +1)
+        public const int Abs = 1280;
+        public const int FuelXLap = 1284;         // 랩당 연료(L)
+        public const int IDeltaLapTime = 1360;    // 게임이 계산한 델타(ms)
+        public const int IEstimatedLapTime = 1396;
+        public const int FuelEstimatedLaps = 1412;
+        public const int TrackGripStatus = 1556;  // GripName 참고
+        public const int RainIntensity = 1560;
     }
 
     public static class Static
@@ -62,7 +87,44 @@ public static class AccLayout
         public const int PlayerSurname = 266; // wchar[33]
         public const int SectorCount = 400;
         public const int StringChars = 33;
+        public const int NumCars = 64;
+        public const int MaxRpm = 412;
+        public const int MaxFuel = 416;
     }
+
+    /// <summary>깃발 (graphics.flag).</summary>
+    public static string FlagName(int f) => f switch
+    {
+        1 => "blue", 2 => "yellow", 3 => "black", 4 => "white", 5 => "checkered", 6 => "penalty", 7 => "green", 8 => "orange", _ => "",
+    };
+
+    /// <summary>노면 상태 (graphics.trackGripStatus).</summary>
+    public static string GripName(int g) => g switch
+    {
+        0 => "그린", 1 => "빠름", 2 => "최적", 3 => "미끄러움", 4 => "약간 젖음", 5 => "젖음", 6 => "침수", _ => "",
+    };
+
+    /// <summary>
+    /// 브레이크 밸런스: 공유 메모리 값(0~1)×100에 차마다 다른 값을 더해야 게임 화면의 숫자가 된다.
+    /// (커뮤니티에서 정리한 표. 모르는 차는 0을 더한다.)
+    /// </summary>
+    public static double BrakeBiasOffset(string car) => car switch
+    {
+        "porsche_991_gt3_r" or "porsche_991ii_gt3_r" or "porsche_992_gt3_r" => -21,
+        "ferrari_488_gt3" or "ferrari_488_gt3_evo" or "mclaren_650s_gt3" or "mclaren_720s_gt3" or "mclaren_720s_gt3_evo" or "bmw_m2_cs_racing" => -17,
+        "bmw_m6_gt3" or "nissan_gt_r_gt3_2017" or "nissan_gt_r_gt3_2018" or "alpine_a110_gt4" or "audi_r8_gt4" or "maserati_mc_gt4" => -15,
+        "audi_r8_lms" or "audi_r8_lms_evo" or "audi_r8_lms_evo_ii" or "honda_nsx_gt3" or "honda_nsx_gt3_evo" or "lamborghini_gallardo_rex"
+            or "lamborghini_huracan_gt3" or "lamborghini_huracan_gt3_evo" or "lamborghini_huracan_gt3_evo2" or "lamborghini_huracan_st"
+            or "lamborghini_huracan_st_evo2" or "lexus_rc_f_gt3" or "mercedes_amg_gt3" or "mercedes_amg_gt3_evo" or "bmw_m4_gt3" => -14,
+        "ferrari_488_challenge_evo" => -13,
+        "amr_v12_vantage_gt3" or "amr_v8_vantage_gt3" or "bentley_continental_gt3_2016" or "bentley_continental_gt3_2018" or "jaguar_g3" => -7,
+        "porsche_991ii_gt3_cup" or "porsche_992_gt3_cup" or "ferrari_296_gt3" => -5,
+        "amr_v8_vantage_gt4" or "ktm_xbow_gt4" or "mercedes_amg_gt4" or "porsche_718_cayman_gt4_mr" => -20,
+        "bmw_m4_gt4" => -22,
+        "chevrolet_camaro_gt4r" or "ginetta_g55_gt4" => -18,
+        "mclaren_570s_gt4" => -9,
+        _ => 0,
+    };
 
     public const int StatusOff = 0, StatusReplay = 1, StatusLive = 2, StatusPause = 3;
 

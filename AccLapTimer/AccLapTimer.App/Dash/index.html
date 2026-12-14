@@ -1,0 +1,454 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ACC 대시보드">
+<meta name="theme-color" content="#000000">
+<title>ACC 대시보드</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Noto+Sans+KR:wght@500;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+body{color:#F4F4F6;font-family:'Noto Sans KR',system-ui,sans-serif}
+.num{font-family:'Barlow Condensed','Arial Narrow',sans-serif;font-variant-numeric:tabular-nums;line-height:1}
+.muted{color:#9A9CA5}
+#root{position:fixed;inset:0;container-type:size;background:#000}
+#root.flash{animation:flash .16s steps(1) infinite}
+@keyframes flash{0%{background:#0E1A3D;box-shadow:inset 0 0 0 calc(2.5*var(--u)) #3B82F6}50%{background:#000;box-shadow:none}}
+#frame{--u:min(1cqh,.5cqw);position:absolute;inset:0;padding:max(calc(2*var(--u)),env(safe-area-inset-top)) max(calc(2*var(--u)),env(safe-area-inset-right)) max(calc(2*var(--u)),env(safe-area-inset-bottom)) max(calc(2*var(--u)),env(safe-area-inset-left));display:grid;grid-template-rows:auto 1fr calc(22*var(--u));gap:calc(1.8*var(--u))}
+.box{border:2px solid #34363E;border-radius:calc(1.8*var(--u));min-height:0;min-width:0}
+
+/* 맨 위: 변속 표시등 */
+#top{position:relative;display:flex;align-items:center}
+#leds{flex:1;display:flex;justify-content:center;gap:calc(1.6*var(--u))}
+.led{width:calc(5.4*var(--u));height:calc(5.4*var(--u));border-radius:50%;background:#1E1F24}
+#dots{position:absolute;right:calc(3*var(--u));display:flex;gap:calc(1*var(--u))}
+#dots div{width:calc(1.8*var(--u));height:calc(1.8*var(--u));border-radius:50%;background:#3A3C43}
+#dots div.on{background:#F4F4F6}
+#pit{position:absolute;left:calc(1*var(--u));font-weight:700;font-size:calc(3*var(--u));background:#FACC15;color:#0A0A0C;padding:calc(.4*var(--u)) calc(1.4*var(--u));border-radius:calc(.8*var(--u));display:none}
+
+/* 탭 */
+#pages{position:relative;min-height:0}
+.page{position:absolute;inset:0;display:grid;gap:calc(1.8*var(--u));background:#000;transition:transform .28s ease,opacity .28s ease,visibility 0s}
+.page.off{opacity:0;visibility:hidden;pointer-events:none;transition:transform .28s ease,opacity .28s ease,visibility 0s .28s}
+#p1{grid-template-columns:1fr .9fr 1fr}
+#p1.off{transform:translateX(-6%)}
+#p2{grid-template-columns:1.9fr 1fr}
+#p2.off{transform:translateX(6%)}
+
+/* 타이어 */
+#tyres{padding:calc(1.8*var(--u)) calc(2.2*var(--u));display:flex;flex-direction:column}
+.tyregrid{flex:1;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;column-gap:calc(3*var(--u));min-height:0}
+.tyre{display:flex;align-items:center;justify-content:center;gap:calc(1.6*var(--u))}
+.tyre.l{flex-direction:row-reverse}
+.tyre .body{width:calc(8.4*var(--u));height:calc(14*var(--u));border-radius:calc(1.6*var(--u));background:#3A3C43;display:flex;align-items:center;justify-content:center}
+.tyre .t{font-size:calc(4.2*var(--u));font-weight:700;color:#0A0A0C}
+.tyre .side{display:flex;flex-direction:column;gap:calc(.6*var(--u))}
+.tyre.l .side{align-items:flex-end}
+.tyre .psi{font-size:calc(8*var(--u));font-weight:700}
+.tyre .b{font-size:calc(3.6*var(--u));color:#FF9F5A;font-weight:600}
+.small{font-size:calc(2.8*var(--u))}
+.label{font-size:calc(3.2*var(--u))}
+
+/* 가운데 기어 */
+#gearbox{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(1*var(--u))}
+#rpm1{font-size:calc(5.4*var(--u));font-weight:600;color:#B9BBC3}
+#gear1{font-size:calc(38*var(--u));font-weight:700;line-height:.85}
+#rpmbar{width:70%;height:calc(1.6*var(--u));border-radius:99px;background:#25262C;overflow:hidden}
+#rpmbar div{height:100%;width:0;background:#FACC15}
+
+/* 오른쪽 타이밍 */
+#timing{padding:calc(2*var(--u)) calc(2.6*var(--u));display:flex;flex-direction:column;justify-content:space-between}
+.row3{display:grid;grid-template-columns:auto auto 1fr;gap:calc(3.6*var(--u));align-items:end}
+.big{font-size:calc(6.4*var(--u));font-weight:700}
+.big .of{color:#9A9CA5;font-size:calc(4.4*var(--u))}
+.curline{display:flex;align-items:center;justify-content:space-between;gap:calc(2*var(--u))}
+#cur{font-size:calc(13*var(--u));font-weight:700}
+#cur.invalid{color:#EF4444}
+.delta{font-weight:700;background:#3A3C43;border-radius:calc(1*var(--u))}
+.delta.ahead{background:#14A44D}.delta.behind{background:#D63A3A}
+#delta1{font-size:calc(7.4*var(--u));padding:calc(.8*var(--u)) calc(1.8*var(--u))}
+.times{display:grid;grid-template-columns:auto 1fr;column-gap:calc(2*var(--u));row-gap:calc(.6*var(--u));align-items:baseline}
+.times .v{font-size:calc(5.6*var(--u));font-weight:600;text-align:right}
+.secs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:calc(.8*var(--u))}
+.sec{display:flex;flex-direction:column;gap:calc(.6*var(--u))}
+.sec .n{font-size:calc(2.8*var(--u));font-weight:700;text-align:center;color:#3A3C43}
+.sec .bar{height:calc(1.4*var(--u));background:#25262C}
+
+/* 탭 2 지도 */
+#mapbox{position:relative;border:2px solid #E8E8EC;border-radius:calc(1.8*var(--u));overflow:hidden;min-height:0}
+#map{position:absolute;left:35%;top:6%;width:63%;height:88%}
+#mapinfo{position:absolute;left:calc(3*var(--u));top:calc(2.4*var(--u));display:flex;gap:calc(4*var(--u));align-items:end}
+#mapinfo .v{font-size:calc(7*var(--u));font-weight:700}
+#mapinfo .of{color:#9A9CA5;font-size:calc(4.6*var(--u))}
+#circuit{position:absolute;left:calc(3*var(--u));bottom:calc(2.4*var(--u));max-width:40%}
+#cname{font-size:calc(6.4*var(--u));font-weight:700;line-height:1.1}
+#cofficial{font-size:calc(3.2*var(--u));color:#B9BBC3}
+#cfacts{margin-top:calc(.6*var(--u))}
+#nomap{position:absolute;left:35%;top:0;bottom:0;right:2%;display:flex;align-items:center;justify-content:center;text-align:center;font-size:calc(3.2*var(--u));color:#6B6E78;line-height:1.5}
+#side{display:grid;grid-template-rows:auto 1fr auto;gap:calc(1.6*var(--u));min-height:0}
+#delta2{border-radius:calc(1.6*var(--u));padding:calc(1*var(--u)) calc(2*var(--u));display:flex;align-items:baseline;justify-content:space-between}
+#delta2 .v{font-size:calc(9*var(--u));font-weight:700}
+#delta2 .small{color:#E6F7EC}
+#redbox{background:#C8102E;border-radius:calc(1.6*var(--u));display:flex;align-items:center;justify-content:space-around;min-height:0}
+#gear2{font-size:calc(26*var(--u));font-weight:700;line-height:.85}
+#redbox .r{display:flex;flex-direction:column;align-items:flex-end;gap:calc(.8*var(--u))}
+#cond{padding:calc(1.2*var(--u)) calc(2*var(--u));display:grid;grid-template-columns:1fr 1fr;row-gap:calc(.8*var(--u));column-gap:calc(2*var(--u));align-items:baseline}
+#cond .k{font-size:calc(3*var(--u));color:#9A9CA5}
+#cond .k span{color:#F4F4F6;font-size:calc(4.6*var(--u));font-weight:600}
+#flag{font-weight:700;font-size:calc(3.2*var(--u));padding:calc(.4*var(--u)) calc(1.4*var(--u));border-radius:calc(.8*var(--u));justify-self:start;background:#25262C;color:#9A9CA5}
+
+/* 맨 아래: 보조 장치 · 연료 */
+#bottom{display:grid;grid-template-columns:.8fr .8fr .8fr 1.1fr .8fr 2.6fr;gap:calc(1.4*var(--u));min-height:0}
+.aid{border:calc(.8*var(--u)) solid;border-radius:calc(2*var(--u));display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(.4*var(--u));min-height:0}
+.aid .k{font-size:calc(3.2*var(--u));font-weight:700}
+.aid .v{font-size:calc(11*var(--u));font-weight:700}
+#fuel{border:calc(.8*var(--u)) solid #E8E8EC;border-radius:calc(2*var(--u));display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:center;min-height:0}
+#fuel>div{display:flex;flex-direction:column;align-items:center;gap:calc(.4*var(--u))}
+#fuel .v{font-size:calc(10*var(--u));font-weight:700}
+
+/* 상태 안내 */
+#banner{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(10,10,12,.92);border:2px solid #34363E;border-radius:calc(2*var(--u));padding:calc(3*var(--u)) calc(5*var(--u));text-align:center;display:none;z-index:5}
+#banner b{display:block;font-size:calc(5*var(--u))}
+#banner span{font-size:calc(3*var(--u));color:#9A9CA5}
+#rotate{position:fixed;inset:0;background:#000;display:none;align-items:center;justify-content:center;text-align:center;font-size:20px;color:#B9BBC3;z-index:9;padding:24px;line-height:1.6}
+@media (orientation:portrait){#rotate{display:flex}}
+</style>
+</head>
+<body>
+<div id="root"><div id="frame">
+
+<div id="top">
+  <div id="pit">PIT</div>
+  <div id="leds"></div>
+  <div id="dots"><div class="on"></div><div></div></div>
+</div>
+
+<div id="pages">
+  <!-- 탭 1: 주행 -->
+  <div class="page" id="p1">
+    <div class="box" id="tyres">
+      <div class="label muted" style="display:flex;justify-content:space-between"><span>타이어</span><span id="compound">—</span></div>
+      <div class="tyregrid" id="tyregrid"></div>
+    </div>
+    <div class="box" id="gearbox">
+      <div class="num" id="rpm1">—</div>
+      <div class="num" id="gear1">N</div>
+      <div style="display:flex;align-items:baseline;gap:calc(1*var(--u))"><div class="num" id="kmh1" style="font-size:calc(10*var(--u));font-weight:700">0</div><div class="label muted">km/h</div></div>
+      <div id="rpmbar"><div></div></div>
+    </div>
+    <div class="box" id="timing">
+      <div class="row3">
+        <div><div class="small muted">순위</div><div class="num big"><span id="pos1">—</span><span class="of" id="cars1"></span></div></div>
+        <div><div class="small muted">랩</div><div class="num big" id="lap1">—</div></div>
+        <div style="text-align:right"><div class="small muted" id="left1l">남은 시간</div><div class="num big" id="left1">—</div></div>
+      </div>
+      <div class="curline">
+        <div class="num" id="cur">—</div>
+        <div class="num delta" id="delta1">—</div>
+      </div>
+      <div class="times">
+        <div class="label muted">세션 최고</div><div class="num v" id="best" style="color:#D9A8F0">—</div>
+        <div class="label muted">예상</div><div class="num v" id="est" style="color:#8FE3A8">—</div>
+        <div class="label muted">지난 랩</div><div class="num v" id="last">—</div>
+      </div>
+      <div class="secs" id="secs"></div>
+    </div>
+  </div>
+
+  <!-- 탭 2: 트랙 -->
+  <div class="page off" id="p2">
+    <div id="mapbox">
+      <svg id="map" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+        <path id="trk0" fill="none" stroke="#3A3D46" stroke-width="30" stroke-linejoin="round"></path>
+        <path id="trk1" fill="none" stroke="#DADBE0" stroke-width="16" stroke-linejoin="round"></path>
+        <line id="startln" stroke="#E10600" stroke-width="9" stroke-linecap="round"></line>
+        <g id="corners"></g>
+        <g id="cardot" style="display:none">
+          <circle r="26" fill="#3B82F6" fill-opacity=".35"></circle>
+          <circle r="14" fill="#3B82F6" stroke="#FFFFFF" stroke-width="5"></circle>
+        </g>
+      </svg>
+      <div id="nomap">이 서킷의 주행 기록이 아직 없습니다.<br>한 바퀴를 마치면 지도가 나옵니다.</div>
+      <div id="mapinfo">
+        <div><div class="num v" id="left2">—</div><div class="small muted" id="sess2">세션</div></div>
+        <div><div class="num v"><span id="pos2">—</span><span class="of" id="cars2"></span></div><div class="small muted">순위</div></div>
+        <div><div class="num v" id="lap2">—</div><div class="small muted">랩</div></div>
+      </div>
+      <div id="circuit"><div id="cname"></div><div id="cofficial"></div><div class="small muted" id="cfacts"></div></div>
+    </div>
+    <div id="side">
+      <div id="delta2" class="delta"><div class="num v" id="delta2v">—</div><div class="small" id="delta2l"></div></div>
+      <div id="redbox">
+        <div class="num" id="gear2">N</div>
+        <div class="r">
+          <div class="num" id="kmh2" style="font-size:calc(7*var(--u));font-weight:700">0</div>
+          <div class="small" style="color:#FFD6DC">km/h</div>
+          <div class="num" id="rpm2" style="font-size:calc(5*var(--u));font-weight:600;color:#FFE4E8">—</div>
+        </div>
+      </div>
+      <div class="box" id="cond">
+        <div class="k">기온 <span class="num" id="air">—</span></div>
+        <div class="k">노면 <span class="num" id="road">—</span></div>
+        <div class="k">그립 <span id="grip" style="color:#8FE3A8;font-weight:700;font-size:calc(3.2*var(--u))">—</span></div>
+        <div id="flag">깃발 없음</div>
+      </div>
+    </div>
+  </div>
+  <div id="banner"><b id="bannerT">PC 연결 중…</b><span id="bannerS"></span></div>
+</div>
+
+<div id="bottom">
+  <div class="aid" style="border-color:#3BA7FF;color:#3BA7FF"><div class="k">TC</div><div class="num v" id="tc">—</div></div>
+  <div class="aid" style="border-color:#33D6E0;color:#33D6E0"><div class="k">TC CUT</div><div class="num v" id="tcc">—</div></div>
+  <div class="aid" style="border-color:#FFD12E;color:#FFD12E"><div class="k">ABS</div><div class="num v" id="abs">—</div></div>
+  <div class="aid" style="border-color:#FF5A36;color:#FF5A36"><div class="k">BB</div><div class="num v" id="bb">—</div></div>
+  <div class="aid" style="border-color:#3CE068;color:#3CE068"><div class="k">MAP</div><div class="num v" id="emap">—</div></div>
+  <div id="fuel">
+    <div><div class="num v" id="fuelL">—</div><div class="small muted">리터</div></div>
+    <div><div class="num v" id="fuelPer">—</div><div class="small muted">랩당</div></div>
+    <div><div class="num v" id="fuelLaps">—</div><div class="small muted">남은 랩</div></div>
+  </div>
+</div>
+
+</div></div>
+<div id="rotate">휴대폰을 가로로 돌려 주세요</div>
+<video id="nosleep" src="/nosleep.mp4" muted playsinline loop style="position:fixed;width:1px;height:1px;opacity:0;pointer-events:none"></video>
+
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const NS = 'http://www.w3.org/2000/svg';
+
+// ---- 고정 요소 만들기 ----
+const LEDS = 16;
+const leds = [];
+for (let i = 0; i < LEDS; i++) { const d = document.createElement('div'); d.className = 'led'; $('leds').appendChild(d); leds.push(d); }
+const ledColor = (i) => i < 6 ? '#22C55E' : i < 11 ? '#FACC15' : '#EF4444';
+
+const tyreEls = [];
+['FL', 'FR', 'RL', 'RR'].forEach((name, i) => {
+  const left = i % 2 === 0;
+  const el = document.createElement('div');
+  el.className = 'tyre' + (left ? ' l' : '');
+  el.innerHTML = '<div class="body"><div class="num t">—</div></div><div class="side"><div class="num psi">—</div><div class="small muted">psi</div><div class="num b">B —</div></div>';
+  $('tyregrid').appendChild(el);
+  tyreEls.push({ body: el.querySelector('.body'), t: el.querySelector('.t'), psi: el.querySelector('.psi'), b: el.querySelector('.b') });
+});
+
+const secEls = [];
+for (let i = 0; i < 3; i++) {
+  const el = document.createElement('div');
+  el.className = 'sec';
+  el.innerHTML = '<div class="n">S' + (i + 1) + '</div><div class="bar"></div>';
+  $('secs').appendChild(el);
+  secEls.push({ n: el.querySelector('.n'), bar: el.querySelector('.bar') });
+}
+
+// ---- 탭 전환 (스와이프 · 점 누르기) ----
+let page = Number(new URLSearchParams(location.search).get('page') || localStorage.getItem('dashPage') || 1);
+function showPage(p) {
+  page = p;
+  localStorage.setItem('dashPage', String(p));
+  $('p1').classList.toggle('off', p !== 1);
+  $('p2').classList.toggle('off', p !== 2);
+  const dots = $('dots').children;
+  dots[0].classList.toggle('on', p === 1);
+  dots[1].classList.toggle('on', p === 2);
+}
+showPage(page === 2 ? 2 : 1);
+let touch = null;
+document.addEventListener('touchstart', (e) => { const t = e.touches[0]; touch = { x: t.clientX, y: t.clientY }; }, { passive: true });
+document.addEventListener('touchend', (e) => {
+  if (!touch) return;
+  const t = e.changedTouches[0], dx = t.clientX - touch.x, dy = t.clientY - touch.y;
+  touch = null;
+  if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) showPage(dx < 0 ? 2 : 1);
+});
+let mouse = null;   // PC 브라우저에서 시험할 때 (마우스 끌기)
+document.addEventListener('mousedown', (e) => { mouse = e.clientX; });
+document.addEventListener('mouseup', (e) => { if (mouse != null && Math.abs(e.clientX - mouse) > 50) showPage(e.clientX < mouse ? 2 : 1); mouse = null; });
+$('dots').addEventListener('click', () => showPage(page === 1 ? 2 : 1));
+
+// ---- 화면 꺼짐 막기 ----
+// 화면 켜짐 유지(Wake Lock)는 https에서만 되므로, 안 되면 소리 없는 영상을 반복 재생해 화면이 꺼지지 않게 한다.
+// 영상 재생과 전체 화면은 사용자가 화면을 한 번 눌러야 시작할 수 있다.
+let wake = null;
+async function keepAwake() {
+  try {
+    if ('wakeLock' in navigator && !wake) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); return; }
+  } catch (e) { /* 아래 방법으로 */ }
+  try { await $('nosleep').play(); } catch (e) { /* 다음 터치 때 다시 */ }
+}
+document.addEventListener('click', () => {
+  keepAwake();
+  const de = document.documentElement;
+  if (!document.fullscreenElement && de.requestFullscreen) de.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+});
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') keepAwake(); });
+
+// ---- 표시 형식 ----
+const pad = (n, w) => String(n).padStart(w, '0');
+function lapTime(ms) {
+  if (ms == null) return '—';
+  const m = Math.floor(ms / 60000), s = Math.floor(ms % 60000 / 1000), x = ms % 1000;
+  return (m > 0 ? m + ':' + pad(s, 2) : s) + '.' + pad(x, 3);
+}
+function lapTimeShort(ms) {
+  if (ms == null) return '—';
+  const m = Math.floor(ms / 60000), s = Math.floor(ms % 60000 / 1000), t = Math.floor(ms % 1000 / 100);
+  return (m > 0 ? m + ':' + pad(s, 2) : s) + '.' + t;
+}
+function clock(ms) {
+  if (ms == null) return '—';
+  const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
+  return h > 0 ? h + ':' + pad(m, 2) + ':' + pad(s % 60, 2) : m + ':' + pad(s % 60, 2);
+}
+const deltaText = (d) => d == null ? '—' : (d < 0 ? '−' : '+') + (Math.abs(d) / 1000).toFixed(3);
+const thousands = (n) => n == null ? '—' : n.toLocaleString('en-US');
+const set = (id, v) => { const el = $(id); if (el.textContent !== v) el.textContent = v; };
+
+const PACE = { purple: '#B138DD', green: '#1ED760', yellow: '#FACC15', done: '#6B6E78', cur: '#F4F4F6' };
+const FLAGS = {
+  yellow: ['황색기', '#FFD12E', '#0A0A0C'], blue: ['청색기', '#3B82F6', '#fff'], green: ['녹색기', '#22C55E', '#0A0A0C'],
+  white: ['백기', '#F4F4F6', '#0A0A0C'], checkered: ['체커기', '#F4F4F6', '#0A0A0C'], black: ['흑기', '#000', '#fff'],
+  penalty: ['페널티', '#EF4444', '#fff'], orange: ['오렌지기', '#FF8A1F', '#0A0A0C'],
+};
+
+function tyreBand(t) { return t < 70 ? '#3B82F6' : t > 95 ? '#EF4444' : '#22C55E'; }
+
+// ---- 트랙 지도 ----
+let track = null;
+function setTrack(t) {
+  track = t;
+  const svg = $('map'), g = $('corners');
+  g.innerHTML = '';
+  $('nomap').style.display = t ? 'none' : 'flex';
+  svg.style.display = t ? '' : 'none';
+  set('cname', t ? t.name : ''); set('cofficial', t ? t.official : ''); set('cfacts', t ? t.facts : '');
+  if (!t) return;
+  svg.setAttribute('viewBox', '-40 -40 ' + (t.w + 80) + ' ' + (t.h + 80));
+  $('trk0').setAttribute('d', t.d); $('trk1').setAttribute('d', t.d);
+  const s = $('startln');
+  s.setAttribute('x1', t.start.x1); s.setAttribute('y1', t.start.y1); s.setAttribute('x2', t.start.x2); s.setAttribute('y2', t.start.y2);
+  for (const c of t.corners) {
+    const ci = document.createElementNS(NS, 'circle');
+    ci.setAttribute('cx', c.x); ci.setAttribute('cy', c.y); ci.setAttribute('r', 21);
+    ci.setAttribute('fill', '#0A0A0C'); ci.setAttribute('stroke', '#DADBE0'); ci.setAttribute('stroke-width', 4);
+    const tx = document.createElementNS(NS, 'text');
+    tx.setAttribute('x', c.x); tx.setAttribute('y', c.y + 8); tx.setAttribute('text-anchor', 'middle');
+    tx.setAttribute('font-size', 24); tx.setAttribute('font-weight', 700); tx.setAttribute('fill', '#F4F4F6');
+    tx.setAttribute('font-family', 'Barlow Condensed, Arial Narrow, sans-serif');
+    tx.textContent = c.n;
+    g.appendChild(ci); g.appendChild(tx);
+  }
+}
+setTrack(null);
+
+// ---- 값 그리기 ----
+let shift = false;
+function render(f) {
+  const live = f.state === 'live' || f.state === 'pause';
+  const msg = { wait: ['ACC 대기 중', '게임을 켜면 자동으로 연결됩니다'], menu: ['메뉴', '주행을 시작하면 값이 나옵니다'], replay: ['리플레이', '주행을 시작하면 값이 나옵니다'] }[f.state];
+  $('banner').style.display = msg ? 'block' : 'none';
+  if (msg) { set('bannerT', msg[0]); set('bannerS', msg[1]); setShift(false); leds.forEach((l) => { l.style.background = '#1E1F24'; l.style.boxShadow = 'none'; }); return; }
+  if (!live) return;
+
+  // 변속 표시등: 최대 rpm의 72%부터 켜지기 시작해 96%에서 모두 파랗게 깜빡인다
+  const ratio = f.maxRpm > 0 ? f.rpm / f.maxRpm : 0;
+  const lit = Math.max(0, Math.min(LEDS, Math.round((ratio - 0.72) / (0.96 - 0.72) * LEDS)));
+  const flash = ratio >= 0.96 && f.gear !== 'N' && f.gear !== 'R';
+  setShift(flash);
+  leds.forEach((l, i) => {
+    const on = flash || i < lit, c = flash ? '#3B82F6' : ledColor(i);
+    l.style.background = on ? c : '#1E1F24';
+    l.style.boxShadow = on ? '0 0 10px ' + c + 'AA' : 'none';
+  });
+  $('pit').style.display = f.limiter ? 'block' : 'none';
+
+  // 기어 · 속도 · rpm
+  set('gear1', f.gear); set('gear2', f.gear);
+  set('kmh1', String(f.kmh)); set('kmh2', String(f.kmh));
+  set('rpm1', thousands(f.rpm)); set('rpm2', thousands(f.rpm));
+  const bar = $('rpmbar').firstChild;
+  bar.style.width = Math.min(100, ratio * 100).toFixed(1) + '%';
+  bar.style.background = flash ? '#3B82F6' : ratio > 0.9 ? '#EF4444' : '#FACC15';
+
+  // 타이어
+  set('compound', f.tyre || '—');
+  tyreEls.forEach((t, i) => {
+    const temp = f.temp[i];
+    t.body.style.background = tyreBand(temp);
+    set2(t.t, temp > 0 ? temp + '°' : '—');
+    set2(t.psi, f.psi[i] > 0 ? f.psi[i].toFixed(1) : '—');
+    t.psi.style.color = temp > 95 ? '#FF9A9A' : '#F4F4F6';
+    set2(t.b, 'B ' + (f.brake[i] > 0 ? f.brake[i] + '°' : '—'));
+  });
+
+  // 타이밍
+  set('pos1', f.pos > 0 ? String(f.pos) : '—'); set('pos2', f.pos > 0 ? String(f.pos) : '—');
+  set('cars1', f.cars > 1 ? '/' + f.cars : ''); set('cars2', f.cars > 1 ? '/' + f.cars : '');
+  set('lap1', String(f.lap)); set('lap2', String(f.lap));
+  set('left1l', (f.session ? f.session + ' ' : '') + '남은 시간'); set('sess2', f.session || '세션');
+  set('left1', clock(f.left)); set('left2', clock(f.left));
+  set('cur', lapTimeShort(f.cur));
+  $('cur').classList.toggle('invalid', !f.valid);
+  set('best', lapTime(f.best)); set('est', lapTime(f.est)); set('last', lapTime(f.last));
+  for (const id of ['delta1', 'delta2']) {
+    const el = $(id);
+    el.classList.toggle('ahead', f.delta != null && f.delta < 0);
+    el.classList.toggle('behind', f.delta != null && f.delta > 0);
+  }
+  set('delta1', deltaText(f.delta)); set('delta2v', deltaText(f.delta)); set('delta2l', f.deltaLabel || '');
+  f.sectors.forEach((s, i) => {
+    const c = PACE[s.pace] || '#3A3C43';
+    secEls[i].n.style.color = s.pace ? c : '#3A3C43';
+    secEls[i].bar.style.background = s.pace ? c : '#25262C';
+  });
+
+  // 보조 장치 · 연료
+  set('tc', String(f.tc)); set('tcc', String(f.tcCut)); set('abs', String(f.abs));
+  set('bb', f.bb > 0 ? f.bb.toFixed(1) : '—'); set('emap', String(f.map));
+  set('fuelL', f.fuel.toFixed(1)); set('fuelPer', f.fuelLap > 0 ? f.fuelLap.toFixed(2) : '—');
+  set('fuelLaps', f.fuelLaps > 0 && f.fuelLaps < 999 ? f.fuelLaps.toFixed(1) : '—');
+
+  // 날씨 · 깃발
+  set('air', f.air + '°'); set('road', f.road + '°'); set('grip', f.grip || '—');
+  $('grip').style.color = ['약간 젖음', '젖음', '침수'].includes(f.grip) ? '#7CB8FF' : f.grip === '미끄러움' ? '#FACC15' : '#8FE3A8';
+  const fl = FLAGS[f.flag], fe = $('flag');
+  set('flag', fl ? fl[0] : '깃발 없음');
+  fe.style.background = fl ? fl[1] : '#25262C'; fe.style.color = fl ? fl[2] : '#9A9CA5';
+
+  // 지도 위 차 위치
+  const dot = $('cardot');
+  if (track && f.car) { dot.style.display = ''; dot.setAttribute('transform', 'translate(' + f.car[0] + ',' + f.car[1] + ')'); }
+  else dot.style.display = 'none';
+}
+function set2(el, v) { if (el.textContent !== v) el.textContent = v; }
+function setShift(on) { if (on !== shift) { shift = on; $('root').classList.toggle('flash', on); } }
+
+// ---- PC와 연결 ----
+let lastMsg = 0;
+function connect() {
+  const key = new URLSearchParams(location.search).get('k') || '';
+  const es = new EventSource('/events?k=' + encodeURIComponent(key));
+  es.addEventListener('track', (e) => setTrack(JSON.parse(e.data)));
+  es.onmessage = (e) => { lastMsg = Date.now(); render(JSON.parse(e.data)); };
+  es.onerror = () => { /* EventSource가 알아서 다시 연결한다 */ };
+}
+connect();
+setInterval(() => {
+  // 3초 넘게 아무것도 안 오면 연결이 끊긴 것
+  if (Date.now() - lastMsg > 3000) {
+    $('banner').style.display = 'block'; set('bannerT', 'PC 연결 끊김'); set('bannerS', '다시 연결하는 중… 랩타임 기록기가 켜져 있는지 확인하세요');
+    setShift(false);
+  }
+}, 1000);
+</script>
+</body>
+</html>

@@ -60,6 +60,7 @@ public partial class MainWindow : Window
         if (_svc.Purple.OnTick(st) && _svc.Settings.PurpleSound) Sound.PlayPurple();
         var timing = _svc.Timing.Update(st, DateTime.Now);      // 위젯이 닫혀 있어도 미니 섹터는 계속 잰다
         _widget?.Show(timing);
+        _svc.DashTick(st, timing);
         if (Host.Content == _drive) _drive.Tick(st);
         if (Host.Content == _settings) _settings.Tick(st);
         if (_shownState != st.State) { _shownState = st.State; SetStatus(st.State); }

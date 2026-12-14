@@ -4,13 +4,22 @@ using System.Text;
 
 namespace AccLapTimer.Core.Shm;
 
+/// <summary>휴대폰 대시보드에 보여 줄 값 (차 상태·보조 장치·연료·날씨). 랩 기록에는 쓰지 않는다.</summary>
+public sealed record AccTelemetry(
+    int Gear, int Rpm, int MaxRpm, float Fuel, float MaxFuel, float FuelPerLap, float FuelLaps,
+    float[] TyrePsi, float[] TyreTemp, float[] BrakeTemp, double BrakeBias,
+    int Tc, int TcCut, int Abs, int EngineMap, bool PitLimiter,
+    float AirTemp, float RoadTemp, int Grip, float Rain, int Flag, float Kmh,
+    float SessionLeftMs, int GameDeltaMs, int EstimatedMs, int LastMs, int BestMs, int ActiveCars, float X, float Z);
+
 /// <summary>한 번 읽은 공유 메모리 값 (필요한 것만).</summary>
 public sealed record AccSnapshot(
     int PhysicsPacket, int GraphicsPacket, int Status, int Session,
     int CompletedLaps, int CurrentTimeMs, int LastTimeMs, int BestTimeMs,
     int SectorIndex, int LastSectorMs, bool InPit, bool InPitLane, bool IsValidLap,
     float Position, float X, float Z, float SpeedKmh, float Gas, float Brake,
-    string Tyre, string Track, string Car, string Player, int SectorCount, int RacePosition = 0, string Surname = "");
+    string Tyre, string Track, string Car, string Player, int SectorCount, int RacePosition = 0, string Surname = "",
+    AccTelemetry? Tele = null);
 
 /// <summary>
 /// ACC 공유 메모리를 읽기 전용으로 연다.
@@ -132,7 +141,38 @@ public sealed class AccSharedMemory : IDisposable
             // 가끔 0이 들어올 수 있어, 그때는 ACC 기본값 3을 쓴다.
             SectorCount: sectors is >= 1 and <= 10 ? sectors : 3,
             RacePosition: I(gfx, AccLayout.Graphics.RacePosition),
-            Surname: WStr(st, AccLayout.Static.PlayerSurname));
+            Surname: WStr(st, AccLayout.Static.PlayerSurname),
+            Tele: ParseTele(phy, gfx, st, F(gfx, coord), F(gfx, coord + 8)));
+    }
+
+    private static AccTelemetry ParseTele(byte[] phy, byte[] gfx, byte[] st, float x, float z)
+    {
+        int I(byte[] b, int off) => BinaryPrimitives.ReadInt32LittleEndian(b.AsSpan(off));
+        float F(byte[] b, int off) => BinaryPrimitives.ReadSingleLittleEndian(b.AsSpan(off));
+        float[] F4(byte[] b, int off) => [F(b, off), F(b, off + 4), F(b, off + 8), F(b, off + 12)];
+
+        // 최대 rpm: 정적 값이 없으면 지금 차의 값
+        int maxRpm = I(st, AccLayout.Static.MaxRpm);
+        if (maxRpm <= 0) maxRpm = I(phy, AccLayout.Physics.CurrentMaxRpm);
+        float bb = F(phy, AccLayout.Physics.BrakeBias);
+        string car = WStr(st, AccLayout.Static.CarModel);
+        return new AccTelemetry(
+            Gear: I(phy, AccLayout.Physics.Gear), Rpm: I(phy, AccLayout.Physics.Rpm), MaxRpm: maxRpm,
+            Fuel: F(phy, AccLayout.Physics.Fuel), MaxFuel: F(st, AccLayout.Static.MaxFuel),
+            FuelPerLap: F(gfx, AccLayout.Graphics.FuelXLap), FuelLaps: F(gfx, AccLayout.Graphics.FuelEstimatedLaps),
+            TyrePsi: F4(phy, AccLayout.Physics.WheelsPressure), TyreTemp: F4(phy, AccLayout.Physics.TyreCoreTemp),
+            BrakeTemp: F4(phy, AccLayout.Physics.BrakeTemp),
+            BrakeBias: bb > 0 ? Math.Round(bb * 100 + AccLayout.BrakeBiasOffset(car), 1) : 0,
+            Tc: I(gfx, AccLayout.Graphics.Tc), TcCut: I(gfx, AccLayout.Graphics.TcCut), Abs: I(gfx, AccLayout.Graphics.Abs),
+            EngineMap: I(gfx, AccLayout.Graphics.EngineMap) + 1, PitLimiter: I(phy, AccLayout.Physics.PitLimiterOn) != 0,
+            AirTemp: F(phy, AccLayout.Physics.AirTemp), RoadTemp: F(phy, AccLayout.Physics.RoadTemp),
+            Grip: I(gfx, AccLayout.Graphics.TrackGripStatus), Rain: F(gfx, AccLayout.Graphics.RainIntensity),
+            Flag: I(gfx, AccLayout.Graphics.Flag), Kmh: F(phy, AccLayout.Physics.SpeedKmh),
+            SessionLeftMs: F(gfx, AccLayout.Graphics.SessionTimeLeft),
+            GameDeltaMs: I(gfx, AccLayout.Graphics.IDeltaLapTime), EstimatedMs: I(gfx, AccLayout.Graphics.IEstimatedLapTime),
+            LastMs: I(gfx, AccLayout.Graphics.ILastTime), BestMs: I(gfx, AccLayout.Graphics.IBestTime),
+            ActiveCars: Math.Max(I(gfx, AccLayout.Graphics.ActiveCars), I(st, AccLayout.Static.NumCars)),
+            X: x, Z: z);
     }
 
     /// <summary>wchar_t[33] 문자열 읽기 (UTF-16, NUL에서 끊는다).</summary>

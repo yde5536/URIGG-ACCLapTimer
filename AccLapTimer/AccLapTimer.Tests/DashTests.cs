@@ -1,0 +1,191 @@
+using System.Buffers.Binary;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+using AccLapTimer.Core;
+using AccLapTimer.Core.Shm;
+
+namespace AccLapTimer.Tests;
+
+/// <summary>휴대폰 대시보드: 새 공유 메모리 값, 지도 변환, 프레임, 서버.</summary>
+public class DashTests
+{
+    private static AccSnapshot Snapshot(Action<byte[], byte[], byte[]> fill)
+    {
+        var phy = new byte[AccLayout.PhysicsSize];
+        var gfx = new byte[AccLayout.GraphicsSize];
+        var st = new byte[AccLayout.StaticSize];
+        fill(phy, gfx, st);
+        return AccSharedMemory.Parse(phy, gfx, st);
+    }
+
+    private static void I(byte[] b, int off, int v) => BinaryPrimitives.WriteInt32LittleEndian(b.AsSpan(off), v);
+    private static void F(byte[] b, int off, float v) => BinaryPrimitives.WriteSingleLittleEndian(b.AsSpan(off), v);
+    private static void W(byte[] b, int off, string v) => Encoding.Unicode.GetBytes(v).CopyTo(b, off);
+
+    [Fact]
+    public void SharedMemory_ParsesDashboardFields()
+    {
+        var s = Snapshot((phy, gfx, st) =>
+        {
+            F(phy, AccLayout.Physics.Fuel, 42.5f); I(phy, AccLayout.Physics.Gear, 6); I(phy, AccLayout.Physics.Rpm, 7420);
+            for (int k = 0; k < 4; k++)
+            {
+                F(phy, AccLayout.Physics.WheelsPressure + k * 4, 27 + k * 0.1f);
+                F(phy, AccLayout.Physics.TyreCoreTemp + k * 4, 80 + k);
+                F(phy, AccLayout.Physics.BrakeTemp + k * 4, 400 + k);
+            }
+            F(phy, AccLayout.Physics.AirTemp, 22); F(phy, AccLayout.Physics.RoadTemp, 31);
+            F(phy, AccLayout.Physics.BrakeBias, 0.775f); I(phy, AccLayout.Physics.PitLimiterOn, 1);
+            F(gfx, AccLayout.Graphics.SessionTimeLeft, 741000); I(gfx, AccLayout.Graphics.Flag, 2);
+            I(gfx, AccLayout.Graphics.Tc, 3); I(gfx, AccLayout.Graphics.TcCut, 2); I(gfx, AccLayout.Graphics.EngineMap, 0); I(gfx, AccLayout.Graphics.Abs, 4);
+            F(gfx, AccLayout.Graphics.FuelXLap, 3.21f); I(gfx, AccLayout.Graphics.IDeltaLapTime, -232);
+            I(gfx, AccLayout.Graphics.IEstimatedLapTime, 107267); F(gfx, AccLayout.Graphics.FuelEstimatedLaps, 13.2f);
+            I(gfx, AccLayout.Graphics.TrackGripStatus, 2); I(gfx, AccLayout.Graphics.IsValidLap, 1);
+            I(st, AccLayout.Static.MaxRpm, 8000); F(st, AccLayout.Static.MaxFuel, 120); I(st, AccLayout.Static.NumCars, 25);
+            W(st, AccLayout.Static.CarModel, "porsche_718_cayman_gt4_mr");
+        });
+        var t = s.Tele!;
+        Assert.Equal((6, 7420, 8000), (t.Gear, t.Rpm, t.MaxRpm));
+        Assert.Equal((42.5f, 120f, 3.21f, 13.2f), (t.Fuel, t.MaxFuel, t.FuelPerLap, t.FuelLaps));
+        Assert.Equal([27f, 27.1f, 27.2f, 27.3f], t.TyrePsi);
+        Assert.Equal([80f, 81, 82, 83], t.TyreTemp);
+        Assert.Equal([400f, 401, 402, 403], t.BrakeTemp);
+        Assert.Equal(57.5, t.BrakeBias);                     // 0.775 × 100 − 20 (케이맨 GT4)
+        Assert.Equal((3, 2, 4, 1), (t.Tc, t.TcCut, t.Abs, t.EngineMap));   // 엔진 맵은 게임 화면처럼 1부터
+        Assert.True(t.PitLimiter);
+        Assert.Equal((22f, 31f, 2, 2), (t.AirTemp, t.RoadTemp, t.Grip, t.Flag));
+        Assert.Equal((741000f, -232, 107267, 25), (t.SessionLeftMs, t.GameDeltaMs, t.EstimatedMs, t.ActiveCars));
+        Assert.True(s.IsValidLap);   // 기존 값도 그대로 (페이지를 키워도 위치가 같다)
+    }
+
+    /// <summary>세로로 긴 직사각형 서킷 (가로 300m, 세로 1000m), 모서리 4곳에서 느려진다.</summary>
+    private static LapTrace TallRect()
+    {
+        var pts = new List<(float X, float Z, bool Slow)>();
+        void Line(float x0, float z0, float x1, float z1)
+        {
+            for (int i = 0; i < 100; i++) pts.Add((x0 + (x1 - x0) * i / 100, z0 + (z1 - z0) * i / 100, i < 6 || i > 94));
+        }
+        Line(0, 0, 0, 1000); Line(0, 1000, 300, 1000); Line(300, 1000, 300, 0); Line(300, 0, 0, 0);
+        var raw = new List<TraceSample>();
+        double dist = 0, total = 2600, t = 0;
+        for (int i = 0; i < pts.Count; i++)
+        {
+            if (i > 0)
+            {
+                double d = Math.Sqrt(Math.Pow(pts[i].X - pts[i - 1].X, 2) + Math.Pow(pts[i].Z - pts[i - 1].Z, 2));
+                dist += d;
+                t += d / (pts[i].Slow ? 20 : 60) * 1000;
+            }
+            raw.Add(new TraceSample((float)(dist / total), (int)t, pts[i].X, pts[i].Z, pts[i].Slow ? 70 : 220, 1, 0));
+        }
+        return LapTrace.Build(raw, (int)t + 100)!;
+    }
+
+    [Fact]
+    public void DashTrack_LaysTallTrackOnItsSide()
+    {
+        var track = DashTrack.Build("monza", TallRect())!;
+        Assert.InRange(track.Height, 250, 350);               // 1000×300으로 눕는다
+        var doc = JsonDocument.Parse(track.Json).RootElement;
+        Assert.Equal("Monza", doc.GetProperty("name").GetString());
+        Assert.Equal("Autodromo Nazionale Monza", doc.GetProperty("official").GetString());
+        Assert.StartsWith("M", doc.GetProperty("d").GetString());
+        // 차 위치도 같은 변환: 서킷의 네 모서리는 지도 네 모서리로
+        foreach (var (x, z) in new[] { (0f, 0f), (0f, 1000f), (300f, 1000f), (300f, 0f) })
+        {
+            var (u, v) = track.Map(x, z);
+            Assert.True((u < 5 || u > 995) && (v < 5 || v > track.Height - 5), $"({x},{z}) → ({u},{v})");
+        }
+        Assert.Null(DashTrack.Build("monza", null));
+    }
+
+    [Fact]
+    public void DashFrame_CombinesStateTelemetryAndTiming()
+    {
+        var s = Snapshot((phy, gfx, st) =>
+        {
+            I(phy, AccLayout.Physics.Gear, 0); I(phy, AccLayout.Physics.Rpm, 3000); F(phy, AccLayout.Physics.SpeedKmh, 12.4f);
+            I(gfx, AccLayout.Graphics.IBestTime, 107499); I(gfx, AccLayout.Graphics.ILastTime, AccLayout.InvalidTime);
+            I(gfx, AccLayout.Graphics.Flag, 1);
+        });
+        var live = new LiveState(GameState.Live, "monza", "ferrari_296_gt3", "QUALIFY", "dry_compound", LapNumber: 5, CurrentMs: 91500, RacePosition: 1);
+        var tv = new TimingView(true, 5, 91500, true, true, -232f, [30000, null, null], [Pace.Purple, Pace.None, Pace.None], 1,
+            new Pace[TimingBoard.Minis], Pace.None, "", TargetMs: 107499, TargetLabel: "SESSION BEST");
+
+        var f = JsonDocument.Parse(DashFrame.Build(live, s.Tele, tv, null)).RootElement;
+        Assert.Equal("live", f.GetProperty("state").GetString());
+        Assert.Equal("R", f.GetProperty("gear").GetString());
+        Assert.Equal(12, f.GetProperty("kmh").GetInt32());
+        Assert.Equal(-232, f.GetProperty("delta").GetInt32());
+        Assert.Equal("세션 최고 대비", f.GetProperty("deltaLabel").GetString());
+        Assert.Equal(107499, f.GetProperty("best").GetInt32());
+        Assert.Equal(JsonValueKind.Null, f.GetProperty("last").ValueKind);      // 기록 없음(int 최댓값)은 비운다
+        Assert.Equal("예선", f.GetProperty("session").GetString());
+        Assert.Equal("blue", f.GetProperty("flag").GetString());
+        var sec = f.GetProperty("sectors");
+        Assert.Equal(("purple", "cur", ""), (sec[0].GetProperty("pace").GetString(), sec[1].GetProperty("pace").GetString(), sec[2].GetProperty("pace").GetString()));
+
+        var menu = JsonDocument.Parse(DashFrame.Build(new LiveState(GameState.Menu), null, null, null)).RootElement;
+        Assert.Equal("menu", menu.GetProperty("state").GetString());
+    }
+
+    [Fact]
+    public async Task DashServer_ServesPageAndStreamsFrames()
+    {
+        using var server = new DashServer(new() { ["/index.html"] = ("text/html; charset=utf-8", "<html>대시</html>"u8.ToArray()) })
+        {
+            FrameSource = () => "{\"state\":\"menu\"}",
+            Track = "{\"id\":\"monza\"}",
+        };
+        server.Start(0, localOnly: true);   // 빈 포트 아무거나, 이 PC 안에서만
+
+        string page = await Get(server.Port, "/", untilEnd: true);
+        Assert.StartsWith("HTTP/1.1 200", page);
+        Assert.Contains("<html>대시</html>", page);
+        Assert.StartsWith("HTTP/1.1 404", await Get(server.Port, "/nothing", untilEnd: true));
+
+        string events = await Get(server.Port, "/events", untilEnd: false);
+        Assert.Contains("text/event-stream", events);
+        Assert.Contains("event: track\ndata: {\"id\":\"monza\"}", events);
+        Assert.Contains("data: {\"state\":\"menu\"}", events);
+    }
+
+    [Fact]
+    public async Task DashServer_RejectsWrongKey()
+    {
+        using var server = new DashServer(new() { ["/index.html"] = ("text/html", "<html></html>"u8.ToArray()) }) { Key = "abc23456" };
+        server.Start(0, localOnly: true);
+        Assert.StartsWith("HTTP/1.1 403", await Get(server.Port, "/", untilEnd: true));
+        Assert.StartsWith("HTTP/1.1 403", await Get(server.Port, "/events?k=wrong", untilEnd: true));
+        Assert.StartsWith("HTTP/1.1 200", await Get(server.Port, "/?k=abc23456", untilEnd: true));
+        Assert.Equal(8, DashServer.NewKey().Length);
+        Assert.True(DashServer.IsPrivate(System.Net.IPAddress.Parse("192.168.137.1")));
+        Assert.False(DashServer.IsPrivate(System.Net.IPAddress.Parse("218.53.229.140")));
+    }
+
+    /// <summary>요청을 보내고 응답을 읽는다. untilEnd가 아니면 프레임이 올 때까지 잠깐만 읽는다 (이벤트 흐름은 끝나지 않으므로).</summary>
+    private static async Task<string> Get(int port, string path, bool untilEnd)
+    {
+        using var c = new TcpClient();
+        await c.ConnectAsync("127.0.0.1", port);
+        var s = c.GetStream();
+        await s.WriteAsync(Encoding.ASCII.GetBytes($"GET {path} HTTP/1.1\r\nHost: x\r\n\r\n"));
+        var sb = new StringBuilder();
+        var buf = new byte[8192];
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        try
+        {
+            while (true)
+            {
+                int n = await s.ReadAsync(buf, cts.Token);
+                if (n == 0) break;
+                sb.Append(Encoding.UTF8.GetString(buf, 0, n));
+                if (!untilEnd && sb.ToString().Contains("data: {\"state\":\"menu\"}")) break;
+            }
+        }
+        catch (OperationCanceledException) { }
+        return sb.ToString();
+    }
+}

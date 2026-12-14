@@ -32,6 +32,7 @@ public sealed class Recorder : IDisposable
     private readonly CancellationTokenSource _cts = new();
     private Thread? _thread;
     private volatile LiveState _state = new(GameState.Waiting);
+    private volatile AccTelemetry? _tele;
 
     // 실시간 델타용: 지금 서킷·차량의 개인 최고와 그 주행 기록
     private (string, string)? _pbKey;
@@ -41,6 +42,9 @@ public sealed class Recorder : IDisposable
     public Recorder(LapStore store) => _store = store;
 
     public LiveState State => _state;
+
+    /// <summary>주행 중(주행·일시정지)일 때의 차 상태 (휴대폰 대시보드용). 그 밖에는 null.</summary>
+    public AccTelemetry? Telemetry => _tele;
 
     /// <summary>주행 기록(도미넌스용)을 모으고 저장할지.</summary>
     public bool SaveTraces { get => _tracker.CollectTrace; set => _tracker.CollectTrace = value; }
@@ -85,6 +89,7 @@ public sealed class Recorder : IDisposable
                     if (!_shm.TryOpen())
                     {
                         _state = new LiveState(GameState.Waiting);
+                        _tele = null;
                         if (!Sleep(ReconnectMs)) break;
                         continue;
                     }
@@ -113,6 +118,7 @@ public sealed class Recorder : IDisposable
                     Save(_tracker.Update(sample, now));
                     wasLive = true;
                     _state = BuildState(snap);
+                    _tele = snap.Tele;
                     if (!Sleep(PollMs)) break;
                 }
                 else
@@ -124,6 +130,7 @@ public sealed class Recorder : IDisposable
                     _tracker.Reset();
                     wasLive = false;
                     _state = new LiveState(snap.Status == AccLayout.StatusReplay ? GameState.Replay : GameState.Menu);
+                    _tele = null;
                     if (!Sleep(500)) break;
                 }
             }
