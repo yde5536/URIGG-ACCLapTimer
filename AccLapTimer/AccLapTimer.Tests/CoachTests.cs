@@ -120,10 +120,24 @@ public class CoachTests : IDisposable
         Assert.True(fb.GetProperty("items")[0].GetProperty("reasons").GetArrayLength() > 0);
 
         // 분석 탭: 날짜별 기록, 코너별로 줄일 수 있는 시간, 트랙 이탈 위치
-        using var an = JsonDocument.Parse(WebData.Analysis(store, "monza", "car"));
+        using var an = JsonDocument.Parse(WebData.Overall(store, "monza", "car"));
         Assert.Equal(1, an.RootElement.GetProperty("days").GetArrayLength());
         Assert.Equal(4, an.RootElement.GetProperty("potential").GetProperty("items").GetArrayLength());
         Assert.Equal(1, an.RootElement.GetProperty("offtrack").GetProperty("points").GetArrayLength());
+
+        // 하루 탭: 날짜를 안 주면 오늘(오늘 달린 랩이 있으니), 그날 이탈 위치와 이론 최고까지
+        using var day = JsonDocument.Parse(WebData.Day(store, "monza", "car"));
+        var dr = day.RootElement;
+        Assert.False(dr.GetProperty("noToday").GetBoolean());
+        Assert.True(dr.GetProperty("day").GetProperty("today").GetBoolean());
+        Assert.Equal(1, dr.GetProperty("dates").GetArrayLength());
+        Assert.Equal(1, dr.GetProperty("offtrack").GetProperty("points").GetArrayLength());
+        Assert.Equal(4, dr.GetProperty("potential").GetProperty("items").GetArrayLength());
+        // 다른 날을 고르면 그날 것만 (아무것도 없음)
+        using var other = JsonDocument.Parse(WebData.Day(store, "monza", "car", "2000-01-01"));
+        Assert.Equal(0, other.RootElement.GetProperty("day").GetProperty("all").GetInt32());
+        Assert.Equal(0, other.RootElement.GetProperty("offtrack").GetProperty("points").GetArrayLength());
+        Assert.Equal(JsonValueKind.Null, other.RootElement.GetProperty("potential").ValueKind);
 
         // 비교 탭: 느린 랩(B = 랩 4)이 잃은 곳
         var ids = store.LapsWithTrace("monza", "car").OrderBy(l => l.LapNumber).Select(l => l.Id).ToList();

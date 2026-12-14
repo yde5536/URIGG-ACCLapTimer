@@ -133,7 +133,7 @@ tr:last-child td { border-bottom: 0; }
 .share i:last-child { background: var(--orange); border-radius: 0 5px 5px 0; }
 .result { font-size: 22px; font-weight: 600; }
 canvas { display: block; width: 100%; touch-action: pan-y; }
-#map, #aOffMap { height: 480px; } #trend { height: 300px; }
+#map, .offmap { height: 480px; } #trend { height: 300px; }
 
 /* ---- 설정 ---- */
 .qr { background: #fff; padding: 6px; border-radius: 6px; width: 144px; height: 144px; flex: none; }
@@ -166,7 +166,7 @@ canvas { display: block; width: 100%; touch-action: pan-y; }
   .page { padding-top: 16px; }
   nav button { padding: 16px 12px 14px; }
   .time { font-size: 52px; }
-  #map, #aOffMap { height: 400px; }
+  #map, .offmap { height: 400px; }
 }
 @media (max-width: 640px) {
   :root { --pad: 12px; }
@@ -186,7 +186,7 @@ canvas { display: block; width: 100%; touch-action: pan-y; }
   .sector .t { font-size: 16px; }
   .sector.inner { padding: 10px; }
   .addr { flex-direction: column; }
-  #map, #aOffMap { height: 340px; }
+  #map, .offmap { height: 340px; }
   .result { font-size: 18px; }
 }
 @media (max-height: 500px) and (orientation: landscape) {
@@ -216,10 +216,28 @@ canvas { display: block; width: 100%; touch-action: pan-y; }
 #dFbList, #cSummary { margin-top: 8px; }
 
 /* ---- 분석 ---- */
-#aOffTable { margin-top: 12px; max-width: 420px; }
+.offtable { margin-top: 12px; max-width: 420px; }
+.adate-note { font-family: var(--sans); font-size: 14px; color: var(--muted); margin-left: 14px; vertical-align: middle; }
+.daytop { grid-template-columns: 400px minmax(0, 1fr); align-items: stretch; }
+.cal-quick { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.cal-quick .sp { flex: 1; }
+.cal-head { display: flex; align-items: center; justify-content: space-between; margin: 14px 0 8px; font-weight: 600; font-size: 15px; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.cal-grid em { font-style: normal; text-align: center; font-size: 12px; color: var(--dim); padding: 4px 0; }
+.cal-grid em.sun { color: #E5484D; }
+.cal-grid button { aspect-ratio: 1 / 0.92; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; cursor: pointer; font: inherit; padding: 0; }
+.cal-grid button b { font-weight: 600; font-size: 14px; }
+.cal-grid button small { font-size: 10.5px; color: #CFE3FF; min-height: 13px; }
+.cal-grid button.run { color: var(--ink); }
+.cal-grid button:hover:not(:disabled) { border-color: var(--input); }
+.cal-grid button.today { border-color: var(--muted); }
+.cal-grid button.sel { border: 2px solid var(--blue); color: #fff; }
+.cal-grid button:disabled { opacity: .3; cursor: default; }
+@media (max-width: 900px) { .daytop { grid-template-columns: 1fr; } }
 .adate { font-family: "Do Hyeon", var(--sans); font-size: 38px; font-weight: 400; margin: 4px 0 18px; }
-.adate span { color: var(--muted); font-weight: 400; font-size: 26px; margin-left: 8px; }
-@media (max-width: 640px) { .adate { font-size: 30px; } .adate span { font-size: 21px; } }
+.adate .wd { color: var(--muted); font-weight: 400; font-size: 26px; margin-left: 8px; }
+@media (max-width: 640px) { .adate { font-size: 30px; } .adate .wd { font-size: 21px; } .adate-note { display: block; margin: 6px 0 0; } }
 .today { display: flex; align-items: baseline; gap: 28px; flex-wrap: wrap; }
 .today .tile-v { font-size: 26px; }
 @media (max-width: 640px) {

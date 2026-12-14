@@ -162,12 +162,64 @@ public static class WebData
         });
     }
 
+    // ---- 전체 기록 탭의 전체 기간 통계 · 하루 탭의 그날 통계 ----
+
+    private static List<(LapRow Row, LapTrace Trace)> Traced(LapStore store, string track, string car) =>
+        store.LapsWithTrace(track, car).Where(l => l.IsClean)
+            .Select(l => (Row: l, Trace: store.LoadTrace(l.Id))).Where(x => x.Trace != null).Select(x => (x.Row, Trace: x.Trace!)).ToList();
+
+    /// <summary>이론 최고까지: 랩들 중 가장 빠른 랩이 코너마다 그 코너 최고보다 느린 만큼.</summary>
+    private static object? PotentialJson(List<(LapRow Row, LapTrace Trace)> traced, DateTime now)
+    {
+        if (traced.Count == 0) return null;
+        var best = traced.MinBy(x => x.Row.LapTimeMs);
+        var byId = traced.ToDictionary(x => x.Row.Id, x => x.Row);
+        var gains = Coach.Potential(best.Trace, traced.Select(x => (x.Row.Id, x.Trace)).ToList());
+        int? ideal = Core.Stats.MiniSectorIdeal(traced.Select(x => x.Trace).ToList());
+        return new
+        {
+            best = new { ms = best.Row.LapTimeMs, when = Format.When(best.Row.RecordedAt, now), lap = best.Row.LapNumber },
+            ideal, laps = traced.Count, total = R(gains.Sum(g => g.GainMs), 0),
+            items = gains.Select(g => new
+            {
+                n = g.Corner, left = g.Left, mine = R(g.BestLapMs, 0), top = R(g.BestMs, 0), gain = R(g.GainMs, 0),
+                from = byId.TryGetValue(g.FromLapId, out var f) ? new { lap = f.LapNumber, when = Format.When(f.RecordedAt, now), self = f.Id == best.Row.Id } : null,
+            }),
+        };
+    }
+
+    /// <summary>트랙 이탈 지도: 지도 모양은 map 랩(비교 탭과 같은 그리기 데이터), 점은 offs.</summary>
+    private static object? OffJson((LapRow Row, LapTrace Trace)? map, List<(long LapId, DateTime At, OffTrack Off)> offs, int invalid, string track, DateTime now)
+    {
+        if (map is not { } m) return null;
+        var t = m.Trace;
+        var corners = Corners.Detect(t);
+        var ranges = CornerCompare.Compare(t, t, corners);
+        var idx = new List<int>();
+        if (m.Row.S1 is int s1 && m.Row.S2 is int s2)
+            foreach (var cum in new[] { s1, s1 + s2 })
+            {
+                int i = Array.FindIndex(t.Time, v => v >= cum);
+                if (i > 0) idx.Add(i);
+            }
+        var info = Format.Circuit(track);
+        return new
+        {
+            ta = new { x = t.X.Select(v => R(v, 1)), z = t.Z.Select(v => R(v, 1)), speed = t.Speed.Select(v => R(v, 1)) },
+            sectorIdx = idx,
+            corners = corners.Select(c => new { n = c.Number, start = c.Start, end = c.End, apex = c.Apex, left = c.Left, angle = R(c.AngleDeg, 1) }),
+            lengthM = R(Corners.LengthM(t), 1),
+            circuit = new { name = Format.Track(track), official = info?.Official ?? "", country = info?.Country ?? "" },
+            points = offs.Select(o => new { x = R(o.Off.X, 1), z = R(o.Off.Z, 1), n = Coach.CornerAt(o.Off.Position, ranges, t.Points), when = Format.When(o.At, now) }),
+            invalid, since = offs.Count > 0 ? offs[0].At.ToString("yyyy-MM-dd") : null,
+        };
+    }
+
     /// <summary>
-    /// 분석 탭 (서킷·차량 하나):
-    /// days = 날짜별 최고와 빠른 5랩 평균 (정상 랩), potential = 베스트 랩이 코너별 최고보다 느린 만큼,
-    /// offtrack = 랩이 무효가 된 위치와 코너별 횟수 (지도는 주행 기록이 있는 가장 빠른 랩으로 그린다).
+    /// 전체 기록 탭의 전체 기간 통계 (서킷·차량 하나):
+    /// days = 날짜별 최고와 빠른 5랩 평균 (정상 랩), potential = 이론 최고까지, offtrack = 트랙 이탈 위치.
     /// </summary>
-    public static string Analysis(LapStore store, string track, string car, string? date = null)
+    public static string Overall(LapStore store, string track, string car)
     {
         var now = DateTime.Now;
         var laps = store.Laps(track, car, includeInvalid: true);
@@ -177,69 +229,71 @@ public static class WebData
             var top = g.Select(l => l.LapTimeMs).Order().Take(5).ToList();
             return new { date = g.Key.ToString("yyyy-MM-dd"), label = g.Key.ToString("M/d"), best = top[0], top5 = (int)Math.Round(top.Average()), topN = top.Count, laps = g.Count() };
         }).ToList();
-
-        var traced = store.LapsWithTrace(track, car).Where(l => l.IsClean)
-            .Select(l => (Row: l, Trace: store.LoadTrace(l.Id))).Where(x => x.Trace != null).Select(x => (x.Row, Trace: x.Trace!)).ToList();
-        var best = traced.MinBy(x => x.Row.LapTimeMs);
-        object? potential = null, offtrack = null;
-        if (best.Trace != null)
+        var traced = Traced(store, track, car);
+        (LapRow, LapTrace)? map = traced.Count > 0 ? traced.MinBy(x => x.Row.LapTimeMs) : null;
+        return J(new
         {
-            var byId = traced.ToDictionary(x => x.Row.Id, x => x.Row);
-            var gains = Coach.Potential(best.Trace, traced.Select(x => (x.Row.Id, x.Trace)).ToList());
-            int? ideal = Core.Stats.MiniSectorIdeal(traced.Select(x => x.Trace).ToList());
-            potential = new
-            {
-                best = new { ms = best.Row.LapTimeMs, when = Format.When(best.Row.RecordedAt, now), lap = best.Row.LapNumber },
-                ideal, laps = traced.Count, total = R(gains.Sum(g => g.GainMs), 0),
-                items = gains.Select(g => new
-                {
-                    n = g.Corner, left = g.Left, mine = R(g.BestLapMs, 0), top = R(g.BestMs, 0), gain = R(g.GainMs, 0),
-                    from = byId.TryGetValue(g.FromLapId, out var f) ? new { lap = f.LapNumber, when = Format.When(f.RecordedAt, now), self = f.Id == best.Row.Id } : null,
-                }),
-            };
+            days, potential = PotentialJson(traced, now),
+            offtrack = OffJson(map, store.OffTracks(track, car), laps.Count(l => !l.IsValid), track, now),
+            cleanLaps = clean.Count,
+        });
+    }
 
-            var t = best.Trace;
-            var corners = Corners.Detect(t);
-            var ranges = CornerCompare.Compare(t, t, corners);
-            var offs = store.OffTracks(track, car);
-            var idx = new List<int>();
-            if (best.Row.S1 is int s1 && best.Row.S2 is int s2)
-                foreach (var cum in new[] { s1, s1 + s2 })
-                {
-                    int i = Array.FindIndex(t.Time, v => v >= cum);
-                    if (i > 0) idx.Add(i);
-                }
-            var info = Format.Circuit(track);
-            // 지도는 비교 탭과 같은 모양 (같은 그리기 코드를 쓴다)
-            offtrack = new
-            {
-                ta = new { x = t.X.Select(v => R(v, 1)), z = t.Z.Select(v => R(v, 1)), speed = t.Speed.Select(v => R(v, 1)) },
-                sectorIdx = idx,
-                corners = corners.Select(c => new { n = c.Number, start = c.Start, end = c.End, apex = c.Apex, left = c.Left, angle = R(c.AngleDeg, 1) }),
-                lengthM = R(Corners.LengthM(t), 1),
-                circuit = new { name = Format.Track(track), official = info?.Official ?? "", country = info?.Country ?? "" },
-                points = offs.Select(o => new { x = R(o.Off.X, 1), z = R(o.Off.Z, 1), n = Coach.CornerAt(o.Off.Position, ranges, t.Points), when = Format.When(o.At, now) }),
-                invalid = laps.Count(l => !l.IsValid),
-                since = offs.Count > 0 ? offs[0].At.ToString("yyyy-MM-dd") : null,
-            };
-        }
-        // 고른 날(기본 오늘): 피트 랩(아웃·인 랩)을 뺀 랩 수, 그중 정상 랩 수, 그날 랩 전부
-        var pick = DateTime.TryParse(date, out var dp) ? dp.Date : now.Date;
+    /// <summary>
+    /// 하루 탭 (서킷·차량 하나, 하루): 달력에 찍을 달린 날들, 그날 랩과 통계, 직전에 달린 날,
+    /// 그날 랩들만으로 본 이론 최고까지 · 코너별 꾸준함 · 트랙 이탈 위치.
+    /// 날짜를 안 주면 오늘, 오늘 달린 랩이 없으면 마지막으로 달린 날.
+    /// </summary>
+    public static string Day(LapStore store, string track, string car, string? date = null)
+    {
+        var now = DateTime.Now;
+        var laps = store.Laps(track, car, includeInvalid: true);
+        var dates = laps.GroupBy(l => l.RecordedAt.Date).OrderBy(g => g.Key)
+            .Select(g => new { date = g.Key.ToString("yyyy-MM-dd"), laps = g.Count(l => !l.IsPit), clean = g.Count(l => l.IsClean) }).ToList();
+        DateTime pick; bool noToday = false;
+        if (DateTime.TryParse(date, out var dp)) pick = dp.Date;
+        else if (laps.Any(l => l.RecordedAt.Date == now.Date) || laps.Count == 0) pick = now.Date;
+        else { pick = laps.Max(l => l.RecordedAt).Date; noToday = true; }
+
         var dayAll = laps.Where(l => l.RecordedAt.Date == pick).ToList();
         var dayRun = dayAll.Where(l => !l.IsPit).ToList();
         var dayClean = dayAll.Where(l => l.IsClean).Select(l => l.LapTimeMs).Order().ToList();
-        var day = new
+        var prevLaps = laps.Where(l => l.IsClean && l.RecordedAt.Date < pick).ToList();
+        object? prev = null;
+        if (prevLaps.Count > 0)
         {
-            date = pick.ToString("yyyy-MM-dd"), today = pick == now.Date, all = dayRun.Count, clean = dayRun.Count(l => l.IsValid),
-            best = dayClean.Count > 0 ? dayClean[0] : (int?)null,
-            top5 = dayClean.Count > 0 ? (int)Math.Round(dayClean.Take(5).Average()) : (int?)null, topN = Math.Min(5, dayClean.Count),
-            laps = dayAll.Select(l => Lap(l, now)),
-        };
-        // 고를 수 있는 날: 기록이 있는 날 (최근 날부터) + 오늘
-        var dates = laps.GroupBy(l => l.RecordedAt.Date).Select(g => (Date: g.Key, Laps: g.Count(l => !l.IsPit)))
-            .Append((Date: now.Date, Laps: 0)).GroupBy(x => x.Date).Select(g => new { date = g.Key.ToString("yyyy-MM-dd"), laps = g.Sum(x => x.Laps), today = g.Key == now.Date })
-            .OrderByDescending(x => x.date).ToList();
-        return J(new { day, dates, days, potential, offtrack, cleanLaps = clean.Count });
+            var pd = prevLaps.Max(l => l.RecordedAt).Date;
+            var pt = prevLaps.Where(l => l.RecordedAt.Date == pd).Select(l => l.LapTimeMs).Order().ToList();
+            prev = new { date = pd.ToString("yyyy-MM-dd"), best = pt[0], top5 = (int)Math.Round(pt.Take(5).Average()), topN = Math.Min(5, pt.Count) };
+        }
+
+        var traced = Traced(store, track, car);
+        var dayTraced = traced.Where(x => x.Row.RecordedAt.Date == pick).ToList();
+        var spread = dayTraced.Count >= 3
+            ? Coach.Consistency(dayTraced.OrderBy(x => x.Row.LapTimeMs).Select(x => x.Trace).ToList(), dayTraced.MinBy(x => x.Row.LapTimeMs).Trace) : [];
+        // 지도 모양은 그날 가장 빠른 랩, 그날 주행 기록이 없으면 전체 가장 빠른 랩
+        (LapRow, LapTrace)? map = dayTraced.Count > 0 ? dayTraced.MinBy(x => x.Row.LapTimeMs) : traced.Count > 0 ? traced.MinBy(x => x.Row.LapTimeMs) : null;
+        var offs = store.OffTracks(track, car).Where(o => o.At.Date == pick).ToList();
+        return J(new
+        {
+            dates, noToday,
+            day = new
+            {
+                date = pick.ToString("yyyy-MM-dd"), today = pick == now.Date, all = dayRun.Count, clean = dayRun.Count(l => l.IsValid),
+                best = dayClean.Count > 0 ? dayClean[0] : (int?)null,
+                top5 = dayClean.Count > 0 ? (int)Math.Round(dayClean.Take(5).Average()) : (int?)null, topN = Math.Min(5, dayClean.Count),
+                laps = dayAll.Select(l => Lap(l, now)),
+            },
+            prev,
+            potential = PotentialJson(dayTraced, now),
+            spreadLaps = dayTraced.Count,
+            spread = spread.Select(c => new
+            {
+                n = c.Corner, left = c.Left, laps = c.Laps, best = R(c.BestMs, 0), mean = R(c.MeanMs, 0), sd = R(c.SdMs, 0),
+                brakeSd = c.BrakeSdM is double b ? R(b, 1) : (double?)null, minSd = R(c.MinSpeedSd, 1),
+            }),
+            offtrack = OffJson(map, offs, dayAll.Count(l => !l.IsValid), track, now),
+        });
     }
 
     /// <summary>두 랩 비교: 주행 기록 두 개, 도미넌스, 섹터 경계, 코너와 코너별 비교, 서킷 머리글.</summary>
