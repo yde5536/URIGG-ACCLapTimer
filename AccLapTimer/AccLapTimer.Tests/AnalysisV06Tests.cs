@@ -1,4 +1,4 @@
-using AccLapTimer.Core;
+﻿using AccLapTimer.Core;
 
 namespace AccLapTimer.Tests;
 
@@ -135,5 +135,8 @@ public class AnalysisV06Tests : IDisposable
         Assert.Equal(108000, v.TargetMs);
         Assert.NotNull(v.DeltaMs);
         Assert.InRange(v.DeltaMs!.Value, -260, -140);       // 0.2초 앞섬
+        // 피트를 거친 랩(차고에 서 있거나 아웃 랩)은 델타를 내지 않는다
+        var pit = board.Update(Live(53800, 0.5f) with { PitLap = true }, now);
+        Assert.Null(pit.DeltaMs);
     }
 }

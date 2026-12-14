@@ -1,4 +1,4 @@
-using AccLapTimer.Core.Shm;
+﻿using AccLapTimer.Core.Shm;
 
 namespace AccLapTimer.Core;
 
@@ -65,6 +65,8 @@ public sealed class LapTracker
 
     /// <summary>현재 랩이 지금까지 유효한지 (랩 도중 한 번이라도 무효가 되면 false).</summary>
     public bool CurrentLapValid => _lapValid;
+    /// <summary>이번 랩에 피트(차고·피트 레인)를 거쳤는지 (아웃 랩·인 랩).</summary>
+    public bool CurrentLapPit => _lapPit;
 
     public void Reset()
     {

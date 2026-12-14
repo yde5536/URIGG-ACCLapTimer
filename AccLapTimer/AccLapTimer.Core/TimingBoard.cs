@@ -125,7 +125,7 @@ public sealed class TimingBoard(LapStore store)
     /// 목표 기록 랩의 주행 기록이 있을 때만. 결승선 근처는 진행률 값이 튀어서 뺀다.
     /// </summary>
     private float? LiveDelta(LiveState s) =>
-        _refTrace is LapTrace rt && rt.LapTimeMs == Target && s.Position is > 0.02f and < 0.98f && s.CurrentMs > 0
+        !s.PitLap && _refTrace is LapTrace rt && rt.LapTimeMs == Target && s.Position is > 0.02f and < 0.98f && s.CurrentMs > 0
             ? s.CurrentMs - rt.TimeAt(s.Position) : null;
 
     /// <summary>순위·이름·타이어와 목표 기록(세션 최고, 없으면 개인 최고)을 붙인다.</summary>

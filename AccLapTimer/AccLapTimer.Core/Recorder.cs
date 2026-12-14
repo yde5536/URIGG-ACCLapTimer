@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using AccLapTimer.Core.Shm;
 
 namespace AccLapTimer.Core;
@@ -10,7 +10,7 @@ public sealed record LiveState(
     GameState State, string Track = "", string Car = "", string Session = "", string Tyre = "",
     int LapNumber = 0, int CurrentMs = 0, int SectorIndex = 0, int[]? Splits = null, bool LapValid = true,
     float? DeltaMs = null, int?[]? PbSectors = null, long? SessionId = null, float Position = 0,
-    int RacePosition = 0, string Driver = "");
+    int RacePosition = 0, string Driver = "", bool PitLap = false);
 
 /// <summary>랩 하나가 저장됐을 때 화면에 알려 주는 내용.</summary>
 public sealed record LapSaved(LapRecord Record, long LapId, long SessionId, int? PrevBestMs, bool IsPersonalBest);
@@ -147,8 +147,11 @@ public sealed class Recorder : IDisposable
     {
         if (_pbKey != (s.Track, s.Car)) LoadPb(s.Track, s.Car);
         float? delta = null;
+        // 피트에 있거나 이번 랩에 피트를 거쳤으면(아웃 랩·인 랩) 델타를 내지 않는다:
+        // 차고에 서 있어도 랩 시간은 흐르므로 델타가 1초에 1초씩 커지기만 해서 의미가 없다
+        bool pit = s.InPit || s.InPitLane || _tracker.CurrentLapPit;
         // 실시간 델타: 지금 위치에서 개인 최고 랩은 몇 ms에 지나갔는지와 비교 (결승선 근처는 값이 튀어 뺀다)
-        if (_pbTrace != null && s.Position is > 0.02f and < 0.98f && s.CurrentTimeMs > 0)
+        if (!pit && _pbTrace != null && s.Position is > 0.02f and < 0.98f && s.CurrentTimeMs > 0)
             delta = s.CurrentTimeMs - _pbTrace.TimeAt(s.Position);
         _sessionIds.TryGetValue(_tracker.SessionGeneration, out var sid);
         return new LiveState(
@@ -156,7 +159,7 @@ public sealed class Recorder : IDisposable
             s.Track, s.Car, AccLayout.SessionName(s.Session), s.Tyre,
             s.CompletedLaps + 1, s.CurrentTimeMs, s.SectorIndex, [.. _tracker.CurrentSplits], _tracker.CurrentLapValid,
             delta, _pb?.Sectors, sid == 0 ? null : sid, s.Position,
-            s.RacePosition, s.Surname.Length > 0 ? s.Surname : s.Player);
+            s.RacePosition, s.Surname.Length > 0 ? s.Surname : s.Player, pit);
     }
 
     private void LoadPb(string track, string car)

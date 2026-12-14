@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -113,7 +113,7 @@ public static class DashFrame
         // 델타: 위젯과 같은 기준(세션 최고, 없으면 개인 최고). 기준 랩의 주행 기록이 없으면 게임이 계산한 델타.
         float? delta = tv?.DeltaMs;
         string deltaLabel = tv?.TargetLabel switch { "SESSION BEST" => "세션 최고 대비", "PERSONAL BEST" => "개인 최고 대비", _ => "" };
-        if (delta == null && best != null && s.CurrentMs > 0) { delta = t.GameDeltaMs; deltaLabel = "세션 최고 대비"; }
+        if (delta == null && !s.PitLap && best != null && s.CurrentMs > 0) { delta = t.GameDeltaMs; deltaLabel = "세션 최고 대비"; }
 
         var sectors = new object[3];
         for (int i = 0; i < 3; i++)
