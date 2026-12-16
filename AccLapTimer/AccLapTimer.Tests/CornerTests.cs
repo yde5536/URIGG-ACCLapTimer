@@ -51,6 +51,32 @@ public class CornerTests
         Assert.Single(corners.Select(c => c.Left).Distinct());       // 모두 같은 방향
     }
 
+    /// <summary>코너를 나와 가속하며 조금 되돌리는 라인은 코너가 아니다 (몬차 첫 시케인 뒤).</summary>
+    [Fact]
+    public void AcceleratingExitSwing_IsNotACorner()
+    {
+        var raw = new List<TraceSample>();
+        double x = 0, z = 0, heading = 0, time = 0;
+        var pts = new List<(double X, double Z, double V, double T)>();
+        void Go(double meters, double turn, double v0, double v1)
+        {
+            int n = (int)(meters / 2);
+            for (int i = 0; i < n; i++)
+            {
+                double v = v0 + (v1 - v0) * i / n;
+                heading += turn / n * Math.PI / 180;
+                x += 2 * Math.Cos(heading); z += 2 * Math.Sin(heading);
+                time += 2 / (v / 3.6) * 1000;
+                pts.Add((x, z, v, time));
+            }
+        }
+        Go(600, 0, 250, 250); Go(60, 60, 60, 60); Go(70, -78, 55, 100); Go(120, 24, 110, 170); Go(900, 0, 170, 250);
+        for (int i = 0; i < pts.Count; i++)
+            raw.Add(new TraceSample((float)i / (pts.Count - 1), (int)pts[i].T, (float)pts[i].X, (float)pts[i].Z, (float)pts[i].V, 1, 0));
+
+        Assert.Equal(2, Corners.Detect(LapTrace.Build(raw, (int)time)!).Count);
+    }
+
     [Fact]
     public void Chicane_IsTwoCorners()
     {

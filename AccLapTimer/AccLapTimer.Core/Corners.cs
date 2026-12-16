@@ -13,6 +13,7 @@ public static class Corners
 {
     private const double MinRadiusM = 700;     // 이보다 완만한 곡선은 직선으로 본다
     private const double MinAngleDeg = 15;     // 이보다 적게 꺾이는 곳(킹크)은 코너로 치지 않는다
+    private const double SwingAngleDeg = 25;   // 가속하며 지나는 휨은 이만큼 꺾여야 코너로 친다
     private const double SmoothM = 17;         // 휘어짐을 앞뒤 이 거리만큼 평균 (선의 잔떨림 제거)
     private const double MergeGapM = 30;       // 같은 방향 곡선 사이가 이보다 짧으면 한 코너
 
@@ -74,6 +75,9 @@ public static class Corners
             if (angle < MinAngleDeg) continue;
             int apex = a;
             for (int k = a; k <= b; k++) if (t.Speed[k] < t.Speed[apex]) apex = k;
+            // 들어갈 때 가장 느리고 계속 빨라지는 완만한 휨은 코너가 아니라, 앞 코너를 나와 라인을 되돌리는 움직임이다.
+            // (몬차 첫 시케인 뒤가 랩마다 15~22도라 3번 코너로 잡혔다 안 잡혔다 해서 코너가 11개와 12개를 오갔다)
+            if (angle < SwingAngleDeg && apex - a <= (b - a) * 0.1) continue;
             // 게임 좌표는 왼손 좌표계라 수학적으로 + 회전(반시계)이 실제로는 오른쪽 코너다
             list.Add(new Corner(list.Count + 1, a, b, apex, Left: sign < 0, angle));
         }

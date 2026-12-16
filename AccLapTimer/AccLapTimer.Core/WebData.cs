@@ -295,7 +295,10 @@ public static class WebData
                 int i = Array.FindIndex(ta.Time, t => t >= cum);
                 if (i > 0) idx.Add(i);
             }
-        var corners = Corners.Detect(ta);
+        // 코너는 가장 빠른 유효 랩으로 찾는다: 트랙을 벗어난 랩으로 찾으면 개수와 번호가 달라진다
+        var best = store.BestLapWithTrace(la.Track, la.Car);
+        var shape = best == null ? null : store.LoadTrace(best.Id);
+        var corners = Corners.Detect(shape != null && shape.Points == ta.Points ? shape : ta);
         var diffs = CornerCompare.Compare(ta, tb, corners);
         var info = Format.Circuit(la.Track);
         bool aSlow = la.LapTimeMs > lb.LapTimeMs;
