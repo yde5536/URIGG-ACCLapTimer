@@ -87,7 +87,7 @@ if (!KEY) main.innerHTML = '<div class="page"><div class="panel">접속 키가 �
 else {
   setStatus();
   connect();
-  const names = ['drive', 'analysis', 'records', 'compare', 'settings'];
+  const names = ['drive', 'analysis', 'records', 'compare', 'wiki', 'settings'];
   const first = Q.get('tab') || (!PC && localStorage.getItem('appTab'));
   show(names.includes(first) ? first : 'drive');
   setupFullscreen();

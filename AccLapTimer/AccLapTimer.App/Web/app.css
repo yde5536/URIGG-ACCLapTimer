@@ -193,7 +193,7 @@ canvas { display: block; width: 100%; touch-action: pan-y; }
   .sector .t { font-size: 16px; }
   .sector.inner { padding: 10px; }
   .addr { flex-direction: column; }
-  #map, .offmap { height: 340px; }
+  #map { height: 340px; } .offmap { height: 400px; }
   .result { font-size: 18px; }
 }
 @media (max-height: 500px) and (orientation: landscape) {
@@ -262,3 +262,23 @@ canvas { display: block; width: 100%; touch-action: pan-y; }
   .fb-r { grid-column: 1 / -1; color: var(--muted); }
   nav button { padding: 14px 8px 12px; }
 }
+
+/* ---- 도감 ---- */
+.wcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+.wcard { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; cursor: pointer; }
+.wcard:hover { border-color: var(--input); background: #1A1E23; }
+.wcard svg { width: 100%; height: 150px; margin-bottom: 8px; }
+.wcard b { font-size: 16px; } .wcard span { font-size: 13px; color: var(--muted); } .wcard small { font-size: 12px; }
+.wtop { grid-template-columns: minmax(0, 1fr) 400px; }
+.wlead { font-size: 18px; font-weight: 600; line-height: 1.5; margin: 0 0 10px; word-break: keep-all; }
+.wtext p, .wcorner p { font-size: 15px; line-height: 1.75; margin: 0; max-width: 820px; word-break: keep-all; text-align: justify; }
+.wsec .wtext, .wcorner .head + p { margin-top: 10px; }
+.winfo { margin-top: 8px; }
+.winfo th { width: 110px; font-size: 13px; white-space: nowrap; border-bottom: 1px solid var(--line); padding: 8px 12px 8px 0; vertical-align: top; }
+.winfo td { white-space: normal; padding: 8px 0; word-break: keep-all; }
+.winfo tr:last-child th { border-bottom: 0; }
+.wcorner { margin-top: 16px; padding: 16px 18px; }
+.wcn { font-size: 17px; }
+.wsec summary { font-size: 16px; font-weight: 600; cursor: pointer; }
+@media (max-width: 900px) { .wtop { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .wtext p, .wcorner p { word-break: normal; } }   /* 좁은 화면에서 양끝맞춤 때문에 낱말 사이가 벌어지지 않게 */

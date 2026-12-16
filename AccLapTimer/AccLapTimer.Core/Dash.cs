@@ -26,7 +26,7 @@ public sealed class DashTrack
     {
         Id = id;
         int n = t.Points;
-        // 앱 지도와 같은 방향: 화면 x = -X, 화면 y = -Z
+        // 앱 지도와 같은 방향: 북쪽이 위, 화면 x = X, 화면 y = Z
         double w0 = t.X.Max() - t.X.Min(), h0 = t.Z.Max() - t.Z.Min();
         _rotate = h0 > w0;
         var raw = new (double U, double V)[n];
@@ -80,7 +80,7 @@ public sealed class DashTrack
 
     private (double U, double V) Raw(double x, double z)
     {
-        double u = -x, v = -z;
+        double u = x, v = z;
         return _rotate ? (-v, u) : (u, v);   // 세로로 길면 시계 방향으로 90도
     }
 

@@ -79,21 +79,43 @@ class TrackMap {
     if (d.circuit.country) facts.push(d.circuit.country);
     if (km > 0.5) facts.push(`${km.toFixed(2)} km`);
     if (d.corners.length) facts.push(`코너 ${d.corners.length}개`);
-    const [fn, fo, ff] = this.headerFonts();
+    let [fn, fo, ff] = this.headerFonts();
     const lines = { name: d.circuit.name, official: d.circuit.official, facts: facts.join('  ·  ') };
+    const room = this.btnRect(0)[0] - 10;   // 긴 정식 이름이 확대 버튼 밑으로 들어가지 않게
+    while (fo > 8 && measure(c, lines.official, fo) > room) fo -= 0.5;
     const w = Math.max(measure(c, lines.name, fn, true), measure(c, lines.official, fo), measure(c, lines.facts, ff));
     const h = fn * 1.3 + 2 + (lines.official ? fo * 1.35 : 0) + 4 + ff * 1.35;
     return { ...lines, w, h, fn, fo, ff };
   }
+  /** 맨 아래 조작 안내 글. */
+  hint() {
+    const touch = matchMedia('(pointer: coarse)').matches;
+    return (this.zoom > 1 ? `×${this.zoom.toFixed(1)}   ·   ` : '') + (touch ? '＋ − 버튼: 확대 · 끌기: 이동 · 두 번 탭: 원래 크기' : '오른쪽 위 ＋ − 버튼: 확대 · 끌기: 이동 · 두 번 클릭: 원래 크기');
+  }
   layout(c) {
+    this.fit(c, 0);
+    // 길이 머리글이나 확대 버튼과 겹치면 그 아래에만 그린다
+    {
+      const hd = this.header(c), [bx, by, , bh] = this.btnRect(0), t = this.tf;
+      const a = this.d.ta, hit = a.x.some((x, i) => {
+        const px = t.ox + x * t.s + t.shift, py = t.oy + a.z[i] * t.s;
+        return (hd && px < hd.w + 16 && py < hd.h + 8) || (px > bx - 10 && py < by + bh + 10);
+      });
+      if (hit) this.fit(c, Math.max(hd?.h ?? 0, by + bh) + 12);
+    }
+    if (this.zoom !== 1 || this.off[0] || this.off[1])
+      this.pts = this.pts.map(p => [p[0] * this.zoom + this.off[0], p[1] * this.zoom + this.off[1]]);
+  }
+  /** 길 전체가 화면에 들어오게 맞춘다. top: 위쪽에 비워 둘 높이. */
+  fit(c, top) {
     const a = this.d.ta, W = this.W, H = this.H;
     const minX = Math.min(...a.x), maxX = Math.max(...a.x), minZ = Math.min(...a.z), maxZ = Math.max(...a.z);
     const P = W < 560 ? 14 : 28;
-    const w = Math.max(10, W - P * 2), h = Math.max(10, H - P * 2);
+    const w = Math.max(10, W - P * 2), h = Math.max(10, H - top - P - 40);   // 아래 40px는 안내문과 번호 자리
     const s = Math.min(w / Math.max(1, maxX - minX), h / Math.max(1, maxZ - minZ));
-    // 위에서 내려다본 모양: 게임 좌표의 x와 z를 둘 다 뒤집는다 (게임은 왼손 좌표계)
-    const ox = P + (w - (maxX - minX) * s) / 2 + maxX * s, oy = P + (h - (maxZ - minZ) * s) / 2 + maxZ * s;
-    this.pts = a.x.map((x, i) => [ox - x * s, oy - a.z[i] * s]);
+    // 북쪽이 위: 게임 좌표는 x가 동쪽, z가 남쪽으로 커진다 (몬차를 공개 지도와 맞춰 확인)
+    const ox = P + (w - (maxX - minX) * s) / 2 - minX * s, oy = top + P + (h - (maxZ - minZ) * s) / 2 - minZ * s;
+    this.pts = a.x.map((x, i) => [ox + x * s, oy + a.z[i] * s]);
     this.tf = { ox, oy, s, shift: 0 };
     // 머리글과 겹치면 길을 오른쪽으로 민다 (오른쪽 여백이 허락하는 만큼)
     const hd = this.header(c);
@@ -104,10 +126,8 @@ class TrackMap {
         if (shift > 0) { for (const p of this.pts) p[0] += shift; this.tf.shift = shift; }
       }
     }
-    if (this.zoom !== 1 || this.off[0] || this.off[1])
-      this.pts = this.pts.map(p => [p[0] * this.zoom + this.off[0], p[1] * this.zoom + this.off[1]]);
   }
-  place(x, z) { const t = this.tf; return [(t.ox - x * t.s + t.shift) * this.zoom + this.off[0], (t.oy - z * t.s) * this.zoom + this.off[1]]; }
+  place(x, z) { const t = this.tf; return [(t.ox + x * t.s + t.shift) * this.zoom + this.off[0], (t.oy + z * t.s) * this.zoom + this.off[1]]; }
   poly(c, from, to) { c.beginPath(); c.moveTo(...this.pts[from]); for (let i = from + 1; i <= to; i++) c.lineTo(...this.pts[i]); }
   across(i) {
     const n = this.pts.length; i = Math.max(0, Math.min(n - 1, i));
@@ -170,9 +190,7 @@ class TrackMap {
     this.drawFlash(c);
     this.drawHeader(c);
     // 조작 안내
-    const touch = matchMedia('(pointer: coarse)').matches;
-    const hint = (this.zoom > 1 ? `×${this.zoom.toFixed(1)}   ·   ` : '') + (touch ? '＋ − 버튼: 확대 · 끌기: 이동 · 두 번 탭: 원래 크기' : '오른쪽 위 ＋ − 버튼: 확대 · 끌기: 이동 · 두 번 클릭: 원래 크기');
-    text(c, hint, w - 2, h - 16, 11, C.dim, { align: 'right' });
+    text(c, this.hint(), w - 2, h - 16, 11, C.dim, { align: 'right' });
     // 확대 버튼
     ['+', '−', '↺'].forEach((g, i) => {
       const [x, y, bw, bh] = this.btnRect(i);
@@ -193,9 +211,10 @@ class TrackMap {
     const { p: s0, n: n0 } = this.across(0);
     placed.push([s0[0] + n0[0] * 13, s0[1] + n0[1] * 13], [s0[0] - n0[0] * 13, s0[1] - n0[1] * 13], this.startArrow().c);
     const last = this.pts.length - 1;
-    // 머리글(서킷 이름)과 확대 버튼 자리에도 번호를 두지 않는다
-    const hd = this.header(c), [bx] = this.btnRect(0);
-    const blocked = q => (hd && q[0] < hd.w + 12 && q[1] < hd.h + 10) || (q[0] > bx - 12 && q[1] < 44);
+    // 지도 밖, 머리글(서킷 이름), 확대 버튼, 안내문 자리에는 번호를 두지 않는다
+    const hd = this.header(c), [bx] = this.btnRect(0), hw = measure(c, this.hint(), 11);
+    const blocked = q => q[0] < 8 || q[0] > this.W - 8 || q[1] < 8 || q[1] > this.H - 8 || (q[1] > this.H - 26 && q[0] > this.W - hw - 12)
+      || (hd && q[0] < hd.w + 12 && q[1] < hd.h + 10) || (q[0] > bx - 12 && q[1] < 44);
     // 중요한 코너(속도가 많이 떨어지는 곳)부터 자리를 잡고, 자리가 없으면 그 번호는 숨긴다 (확대하면 나타난다)
     for (const k of [...this.d.corners].sort((a, b) => this.priority(b) - this.priority(a))) {
       const apex = this.pts[k.apex], before = this.pts[Math.max(0, k.apex - 10)], after = this.pts[Math.min(last, k.apex + 10)];
@@ -624,9 +643,7 @@ class OffMap extends TrackMap {
     }
     this.drawFlash(c);
     this.drawHeader(c);
-    const touch = matchMedia('(pointer: coarse)').matches;
-    const hint = (this.zoom > 1 ? `×${this.zoom.toFixed(1)}   ·   ` : '') + (touch ? '＋ − 버튼: 확대 · 끌기: 이동 · 두 번 탭: 원래 크기' : '오른쪽 위 ＋ − 버튼: 확대 · 끌기: 이동 · 두 번 클릭: 원래 크기');
-    text(c, hint, w - 2, h - 16, 11, C.dim, { align: 'right' });
+    text(c, this.hint(), w - 2, h - 16, 11, C.dim, { align: 'right' });
     ['+', '−', '↺'].forEach((g, i) => {
       const [x, y, bw, bh] = this.btnRect(i);
       const off = (i === 0 && this.zoom >= 10 - 1e-6) || (i !== 0 && this.zoom <= 1);
