@@ -42,6 +42,20 @@ public sealed class LapTracker
     /// </summary>
     public const int ValidFlagGraceMs = 1000;
 
+    /// <summary>
+    /// 랩 시간이 이보다 많이(ms) 되돌아가면 랩이 처음부터 다시 시작된 것으로 본다.
+    /// 핫랩은 파라볼리카 앞(몬차)에서 출발해 출발선에서 시간이 0이 되고, 트랙 이탈·차고로 돌아가기도 그 자리로 되돌린다.
+    /// 이때 completedLaps는 늘지 않아서, 랩 시간을 봐야 버린 시도와 새 랩을 나눌 수 있다.
+    /// </summary>
+    public const int RestartDropMs = 500;
+
+    /// <summary>완주할 때 랩 시간이 completedLaps보다 먼저 0이 될 수 있다. 이 시간(초) 안에 완주하면 되돌아가기 전 랩의 완주로 본다.</summary>
+    public const double RestartDoneWindow = 1.0;
+
+    /// <summary>랩 시간이 되돌아가기 직전의 랩 상태 (되돌아간 게 재시작이 아니었을 때 되살린다).</summary>
+    private sealed record Dropped(
+        double At, int TimeMs, bool Valid, bool Pit, bool Observed, List<int> Splits, List<TraceSample> Trace, OffTrack? Off);
+
     private sealed class Pending
     {
         public int LapNumber; public bool IsValid; public bool IsPit; public List<int> Splits = [];
@@ -57,6 +71,7 @@ public sealed class LapTracker
     private List<TraceSample> _trace = [];    // 현재 랩의 주행 기록 (위치·속도)
     private OffTrack? _off;                    // 현재 랩이 무효가 된 위치
     private Pending? _pending;
+    private Dropped? _dropped;
 
     /// <summary>세션이 새로 시작될 때마다 1씩 는다. 저장할 때 세션 행을 나누는 데 쓴다.</summary>
     public int SessionGeneration { get; private set; }
@@ -77,7 +92,7 @@ public sealed class LapTracker
         _key = null;
         _prevCompleted = _prevSector = _prevCurrentTime = _prevLastTime = 0;
         _lapValid = true; _lapPit = false; _observedFromStart = false;
-        _splits = []; _trace = []; _pending = null; _off = null;
+        _splits = []; _trace = []; _pending = null; _off = null; _dropped = null;
     }
 
     public List<LapRecord> Update(Sample s, double now)
@@ -112,6 +127,21 @@ public sealed class LapTracker
 
         bool lapDone = s.CompletedLaps > _prevCompleted;
 
+        // 완주 없이 랩 시간만 되돌아갔다: 버린 시도의 무효·섹터·주행 기록을 새 랩에 물려주지 않는다
+        if (!lapDone && s.CurrentTimeMs < _prevCurrentTime - RestartDropMs)
+        {
+            _dropped = new Dropped(now, _prevCurrentTime, _lapValid, _lapPit, _observedFromStart, _splits, _trace, _off);
+            BeginLap(s, observed: s.CurrentTimeMs is >= 0 and < 2000);
+        }
+        // 되돌아간 게 재시작이 아니었다: 바로 뒤에 완주했거나(게임 값이 한 프레임 어긋남), 시간이 잠깐 튀었다가 제자리로 왔다
+        else if (_dropped is { } d && (lapDone ? now - d.At <= RestartDoneWindow
+                                               : s.CurrentTimeMs >= d.TimeMs && s.CurrentTimeMs - _prevCurrentTime > RestartDropMs
+                                                 && now - d.At <= RestartDoneWindow))
+        {
+            (_lapValid, _lapPit, _observedFromStart, _splits, _trace, _off) = (d.Valid, d.Pit, d.Observed, d.Splits, d.Trace, d.Off);
+            _dropped = null;
+        }
+
         // 2) 섹터 통과 (랩 완주와 같은 프레임이면 섹터 0으로 돌아가므로 여기서는 빼고 처리)
         if (!lapDone && s.SectorIndex == _prevSector + 1)
             RecordSplit(_prevSector, s);
@@ -138,12 +168,8 @@ public sealed class LapTracker
                 if (rec != null) output.Add(rec);
             }
             // 새 랩 시작: 이번 랩은 처음부터 보고 있으므로 섹터·주행 기록 계산이 가능하다
-            _lapValid = true;
-            _lapPit = s.InPitLane;
-            _splits = [];
-            _trace = [];
-            _off = null;
-            _observedFromStart = true;
+            BeginLap(s, observed: true);
+            _dropped = null;
         }
         else
         {
@@ -176,6 +202,17 @@ public sealed class LapTracker
         _pending = null;
         var rec = FinalizeLap(p, p.LatestLastTime);
         return rec == null ? [] : [rec];
+    }
+
+    /// <summary>현재 랩을 처음부터 새로 센다.</summary>
+    private void BeginLap(Sample s, bool observed)
+    {
+        _lapValid = true;
+        _lapPit = s.InPitLane;
+        _splits = [];
+        _trace = [];
+        _off = null;
+        _observedFromStart = observed;
     }
 
     private void Start(Sample s, (string, string, string) key)

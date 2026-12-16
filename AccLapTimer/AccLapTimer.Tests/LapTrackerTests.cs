@@ -73,6 +73,84 @@ public class LapTrackerTests
         Assert.Equal([false, true], d.Records.Select(r => r.IsValid));
     }
 
+    /// <summary>핫랩 준비 구간(파라볼리카 → 출발선)에서 트랙을 벗어나 자동으로 되돌아간 뒤, 첫 랩은 유효해야 한다.</summary>
+    [Fact]
+    public void Hotlap_OffTrackBeforeStartLine_FirstLapStaysValid()
+    {
+        var d = new Driver();
+        for (int t = 0; t <= 6000; t += 500) d.Feed(0, t, valid: t < 4000, pos: 0.9f + t / 100000f);    // 출발 전 이탈
+        Assert.False(d.Tracker.CurrentLapValid);
+        for (int t = 0; t <= 9000; t += 500) d.Feed(0, t, valid: true, pos: 0.9f + t / 100000f);        // 되돌아가 다시 출발
+        Assert.True(d.Tracker.CurrentLapValid);
+        d.RunLap(0, [35000, 40000, 33000], step: 100);
+        var r = Assert.Single(d.Records);
+        Assert.True(r.IsValid);
+        Assert.Null(r.OffTrack);
+        Assert.Equal([35000, 40000, 33000], r.SectorsMs!);
+        Assert.InRange(r.Trace!.TimeAt(0.5f), 53900, 54100);
+    }
+
+    /// <summary>되돌아간 뒤 출발선까지 무효 표시가 남아 있어도 첫 랩은 유효해야 한다.</summary>
+    [Fact]
+    public void Hotlap_InvalidFlagUntilStartLine_FirstLapStaysValid()
+    {
+        var d = new Driver();
+        for (int t = 0; t <= 9000; t += 500) d.Feed(0, t, valid: t < 4000, pos: 0.9f + t / 100000f);
+        d.RunLap(0, [35000, 40000, 33000]);
+        Assert.True(Assert.Single(d.Records).IsValid);
+    }
+
+    /// <summary>랩 중간(섹터 2)에 이탈하고 차고로 돌아간 뒤 돈 랩은 유효해야 한다. 새 랩에서 벗어나면 그건 무효.</summary>
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(60000, false)]
+    public void Hotlap_ReturnToGarageMidLap_NextLapJudgedOnItsOwn(int? invalidAt, bool expected)
+    {
+        var d = new Driver();
+        d.Feed(0, 0);
+        int t1 = d.RunLap(0, [35000, 40000, 33000]);
+        for (int t = 500; t <= 50000; t += 500)
+            d.Feed(1, t, t1, t < 35000 ? 0 : 1, t < 35000 ? 0 : 35000, valid: t < 45000, pos: t / 108000f);
+        for (int t = 0; t <= 9000; t += 500) d.Feed(1, t, t1, pos: 0.9f + t / 100000f);
+        d.RunLap(1, [35000, 40000, 33500], last: t1, invalidAt: invalidAt);
+        Assert.Equal(2, d.Records.Count);
+        Assert.Equal(expected, d.Records[1].IsValid);
+        Assert.Equal([35000, 40000, 33500], d.Records[1].SectorsMs!);
+        if (!expected) Assert.InRange(d.Records[1].OffTrack!.Position, 0.54f, 0.56f);
+    }
+
+    /// <summary>완주할 때 랩 시간이 랩 수보다 먼저 0이 되어도, 그 랩의 무효와 섹터를 잃으면 안 된다.</summary>
+    [Fact]
+    public void TimeResetsBeforeLapCount_KeepsFinishedLapState()
+    {
+        var d = new Driver();
+        d.Feed(0, 0);
+        d.Feed(0, 34900);
+        d.Feed(0, 35050, sector: 1, lastSector: 35000);
+        d.Feed(0, 74950, sector: 1, lastSector: 35000);
+        d.Feed(0, 75050, sector: 2, lastSector: 40000, valid: false, pos: 0.7f);
+        d.Feed(0, 107900, sector: 2, lastSector: 40000, valid: false, pos: 0.99f);
+        d.Feed(0, 10, lastSector: 40000);
+        d.Feed(1, 60, 108000, lastSector: 33000);
+        var r = Assert.Single(d.Records);
+        Assert.False(r.IsValid);
+        Assert.NotNull(r.OffTrack);
+        Assert.Equal([35000, 40000, 33000], r.SectorsMs!);
+        Assert.True(d.Tracker.CurrentLapValid);
+    }
+
+    /// <summary>랩 시간이 한 프레임 0으로 튀었다가 돌아오면 재시작이 아니다.</summary>
+    [Fact]
+    public void TimeGlitch_DoesNotClearInvalid()
+    {
+        var d = new Driver();
+        d.Feed(0, 0);
+        d.Feed(0, 50000, valid: false, pos: 0.5f);
+        d.Feed(0, 0, pos: 0.5f);
+        d.Feed(0, 50050, pos: 0.5f);
+        Assert.False(d.Tracker.CurrentLapValid);
+    }
+
     [Fact]
     public void PitLapFlag()
     {
