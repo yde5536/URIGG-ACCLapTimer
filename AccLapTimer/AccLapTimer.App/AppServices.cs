@@ -146,7 +146,7 @@ public sealed class AppServices : IDisposable
             string type = Path.GetExtension(path).ToLowerInvariant() switch
             {
                 ".html" => "text/html; charset=utf-8", ".js" => "text/javascript; charset=utf-8", ".css" => "text/css; charset=utf-8",
-                ".json" => "application/manifest+json; charset=utf-8", ".png" => "image/png", ".mp4" => "video/mp4", _ => "application/octet-stream",
+                ".json" => "application/manifest+json; charset=utf-8", ".png" => "image/png", ".jpg" => "image/jpeg", ".mp4" => "video/mp4", _ => "application/octet-stream",
             };
             files[path] = (type, ms.ToArray());
         }

@@ -1,6 +1,6 @@
 'use strict';
 // ---------- 도감 ----------
-// 서킷을 카드로 늘어놓고, 누르면 그 서킷 문서를 보여 준다. 지도는 비교·하루 탭과 같은 그리기 코드를 쓴다.
+// 서킷과 차량을 카드로 늘어놓고, 누르면 그 문서를 보여 준다. 지도는 비교·하루 탭과 같은 그리기 코드를 쓴다.
 class WikiMap extends OffMap {
   constructor(cv) {
     super(cv);
@@ -26,8 +26,24 @@ class WikiMap extends OffMap {
 tabs.wiki = (() => {
   const el = page('wiki', `
     <div id="wList">
-      <div class="adate">서킷 도감</div>
+      <div class="seg wkind" id="wKind"><button data-k="track">서킷</button><button data-k="car">차량</button></div>
+      <div class="seg wkind" id="wCls"><button data-c="GT3">GT3</button><button data-c="GT4">GT4</button><button data-c="GT2">GT2</button><button data-c="컵카">컵카</button></div>
+      <div class="adate" id="wHead"></div>
+      <div class="wtext wclass" id="wClass"></div>
       <div class="wcards" id="wCards"></div>
+    </div>
+    <div id="wCar" hidden>
+      <button class="btn sm" id="vBack">◀ 목록</button>
+      <div class="adate" style="margin-top:14px"><span id="vTitle"></span><span class="wd" id="vSub"></span></div>
+      <div class="row wtop">
+        <figure class="wphoto" id="vPhoto"></figure>
+        <div class="panel wspec"><p class="wlead" id="vOne"></p><div id="vInfo"></div></div>
+      </div>
+      <div class="panel gap"><h2>소개</h2><div class="wtext" id="vIntro" style="margin-top:10px"></div></div>
+      <div class="panel gap"><h2>운전 특징</h2><div class="wtext wdrive" id="vDrive" style="margin-top:10px"></div></div>
+      <div class="panel gap"><h2>내 기록</h2><div id="vMine"></div></div>
+      <div id="vSecs"></div>
+      <div class="note" style="margin-top:16px"><span id="vBop">출력과 무게는 경기마다 정하는 BoP(성능 조정)에 따라 달라집니다. </span>글은 제조사 발표와 위키백과 등의 자료로 사실을 확인해 새로 썼습니다.</div>
     </div>
     <div id="wDoc" hidden>
       <button class="btn sm" id="wBack">◀ 목록</button>
@@ -47,7 +63,19 @@ tabs.wiki = (() => {
       <div class="note" style="margin-top:16px">트랙 모양: © OpenStreetMap 기여자 (ODbL), f1-circuits (MIT). 글은 위키백과 등의 자료로 사실을 확인해 새로 썼습니다.</div>
     </div>`);
   const map = new WikiMap($('#wMap', el));
-  let id = null, sel = 1;
+  let id = null, sel = 1, car = null, kind = 'track', cls = 'GT3';
+  const CLS = {
+    'GT3': 'ACC의 중심이 되는 클래스입니다. 도로용 스포츠카를 바탕으로 만든 경주차에 강한 다운포스와 ABS, 트랙션 컨트롤을 갖췄습니다. 엔진 크기와 위치는 제각각이지만 BoP(성능 조정)로 랩 타임을 비슷하게 맞춰 함께 달립니다.',
+    'GT4': 'GT4는 도로용 스포츠카에 가까운 입문용 GT 클래스입니다. GT3보다 힘과 다운포스가 적어 느리지만, 그만큼 차의 무게 움직임이 잘 느껴집니다. 엔진도 크기도 제각각인 차들이 BoP로 성능을 맞춰 함께 달립니다.',
+    'GT2': 'GT3보다 힘은 세고 다운포스는 적은 클래스입니다. 아마추어 드라이버를 위해 만들어졌고, 직선에서는 GT3보다 빠르지만 코너에서는 더 일찍 줄여야 합니다.',
+    '컵카': '한 제조사의 똑같은 차로만 겨루는 원메이크 시리즈의 경주차입니다. 차의 성능이 모두 같아 실력 차이가 그대로 드러납니다. ACC 안에서는 GTC와 TCX 클래스로 나옵니다.',
+  };
+  /** 한 문서에 묶인 차량 이름들: [[이름, 세대]]. 세대가 하나뿐인 차는 세대를 비워 둔다. */
+  const vers = k => CARS[k].ver ?? [[k, '']];
+  const carName = name => {
+    for (const k in CARS) { const v = vers(k).find(a => a[0] === name); if (v) return CARS[k].ko + (v[1] ? ` · ${v[1]}` : ''); }
+    return name;
+  };
   const rich = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
   const paras = a => a.map(s => `<p>${rich(s)}</p>`).join('');
 
@@ -59,7 +87,19 @@ tabs.wiki = (() => {
     return `<svg viewBox="0 0 220 130"><polygon points="${pts}" fill="none" stroke="#E8EAED" stroke-width="2.6" stroke-linejoin="round"/></svg>`;
   }
   function list() {
-    $('#wList', el).hidden = false; $('#wDoc', el).hidden = true; id = null;
+    $('#wList', el).hidden = false; $('#wDoc', el).hidden = $('#wCar', el).hidden = true; id = car = null;
+    $$('#wKind button', el).forEach(b => b.classList.toggle('on', b.dataset.k === kind));
+    $('#wCls', el).hidden = kind !== 'car'; $$('#wCls button', el).forEach(b => b.classList.toggle('on', b.dataset.c === cls));
+    $('#wHead', el).textContent = kind === 'car' ? '차량 도감' : '서킷 도감';
+    $('#wClass', el).innerHTML = kind === 'car' ? paras([CLS[cls]]) : '';
+    if (kind === 'car') {
+      $('#wCards', el).innerHTML = Object.entries(CARS).filter(([, v]) => v.cls === cls).sort((a, b) => a[1].ko.localeCompare(b[1].ko)).map(([k, v]) => {
+        const run = combos.list.some(c => vers(k).some(a => a[0] === c.car));
+        return `<button class="card wcard" data-id="${k}"><img src="car-${k}.jpg?k=${encodeURIComponent(KEY)}" alt="" loading="lazy"><b>${esc(v.ko)}</b><span>${esc(v.country)} · ${esc(v.short)}</span>
+          <small class="${run ? 'green' : 'dim'}">${run ? '타 본 차' : '아직 안 타 봄'}</small></button>`;
+      }).join('');
+      return;
+    }
     $('#wCards', el).innerHTML = Object.values(WIKI).sort((a, b) => a.name.localeCompare(b.name)).map(t => {
       const run = combos.list.some(c => c.track === t.id);
       return `<button class="card wcard" data-id="${t.id}">${shape(t)}<b>${esc(t.ko)}</b><span>${esc(t.country)} · ${t.km.toFixed(2)} km · 코너 ${t.corners.length}개</span>
@@ -80,8 +120,10 @@ tabs.wiki = (() => {
     const n = WIKI[id].corners.length; pick((sel - 1 + +b.dataset.d + n) % n + 1, true);
   });
   map.onCorner = n => pick(n, true);
-  $('#wCards', el).addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) open(b.dataset.id); });
-  $('#wBack', el).onclick = () => { list(); main.scrollTop = 0; };
+  $('#wCards', el).addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) (kind === 'car' ? openCar : open)(b.dataset.id); });
+  $('#wKind', el).addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (b) { kind = b.dataset.k; list(); } });
+  $('#wCls', el).addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) { cls = b.dataset.c; list(); } });
+  $('#wBack', el).onclick = $('#vBack', el).onclick = () => { list(); main.scrollTop = 0; };
 
   function open(track) {
     const t = WIKI[track]; id = track;
@@ -105,8 +147,29 @@ tabs.wiki = (() => {
     const rows = await Promise.all(cs.map(async c => ({ c, r: await api('records', { track: c.track, car: c.car, all: 0 }) })));
     if (id !== track) return;
     putTable(box, [{ t: '차량' }, { t: '개인 최고', r: 1 }, { t: '유효 랩', r: 1 }], rows.sort((a, b) => (a.r.bestClean ?? 1e9) - (b.r.bestClean ?? 1e9))
-      .map(({ c, r }) => ({ cells: [{ v: c.car }, { v: lap(r.bestClean), cls: 'mono purple b' }, { v: String(r.stats.clean), cls: 'mono' }] })));
+      .map(({ c, r }) => ({ cells: [{ v: carName(c.car) }, { v: lap(r.bestClean), cls: 'mono purple b' }, { v: String(r.stats.clean), cls: 'mono' }] })));
   }
-  async function load() { await loadCombos(); if (id) mine(id); else list(); }
+  function openCar(k) {
+    const v = CARS[k], p = v.photo; car = k;
+    $('#wList', el).hidden = true; $('#wCar', el).hidden = false; main.scrollTop = 0;
+    $('#vTitle', el).textContent = v.ko; $('#vSub', el).textContent = v.official;
+    $('#vPhoto', el).classList.toggle('wide', !!p.wide);
+    $('#vPhoto', el).innerHTML = `<img src="car-${k}.jpg?k=${encodeURIComponent(KEY)}" alt="${esc(v.ko)}"><figcaption>${esc(p.cap)} · 사진: <a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.by)}</a>, <a href="${esc(p.lu)}" target="_blank" rel="noopener">${esc(p.lic)}</a> (위키미디어 공용, 크기를 줄임)</figcaption>`;
+    $('#vOne', el).textContent = v.one; $('#vIntro', el).innerHTML = paras(v.intro);
+    $('#vInfo', el).innerHTML = `<table class="winfo">${v.info.map(([a, b]) => `<tr><th>${esc(a)}</th><td>${esc(b)}</td></tr>`).join('')}</table>`;
+    $('#vDrive', el).innerHTML = [['강점', v.good], ['약점', v.weak], ['공략', v.tip]].map(([a, b]) => `<p><span class="chip">${a}</span>${esc(b)}</p>`).join('');
+    $('#vBop', el).hidden = v.cls === '컵카';
+    $('#vSecs', el).innerHTML = v.sec.map(([h, q]) => `<details class="panel gap wsec"><summary>${esc(h)}</summary><div class="wtext">${paras(q)}</div></details>`).join('');
+    mineCar(k);
+  }
+  async function mineCar(k) {
+    const vs = vers(k), cs = combos.list.filter(c => vs.some(a => a[0] === c.car)), box = $('#vMine', el);
+    if (!cs.length) { box.innerHTML = '<div class="empty">아직 타 본 적이 없는 차입니다. 한 바퀴 돌면 여기에 서킷별 최고 기록이 나옵니다.</div>'; return; }
+    const rows = await Promise.all(cs.map(async c => ({ c, r: await api('records', { track: c.track, car: c.car, all: 0 }) })));
+    if (car !== k) return;
+    putTable(box, [{ t: '서킷' }, ...(vs.length > 1 ? [{ t: '세대' }] : []), { t: '개인 최고', r: 1 }, { t: '유효 랩', r: 1 }], rows.sort((a, b) => b.r.stats.clean - a.r.stats.clean)
+      .map(({ c, r }) => ({ cells: [{ v: WIKI[c.track]?.ko ?? c.track }, ...(vs.length > 1 ? [{ v: vs.find(a => a[0] === c.car)[1] }] : []), { v: lap(r.bestClean), cls: 'mono purple b' }, { v: String(r.stats.clean), cls: 'mono' }] })));
+  }
+  async function load() { await loadCombos(); if (id) mine(id); else if (car) mineCar(car); else list(); }
   return { el, load };
 })();
