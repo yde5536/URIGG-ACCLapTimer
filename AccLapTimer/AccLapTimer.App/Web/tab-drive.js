@@ -64,11 +64,12 @@ tabs.drive = (() => {
     const list = $('#dFbList', el);
     if (!f.items.length) { list.innerHTML = `<div class="empty">${f.newPb ? '' : '코너에서 크게 잃은 곳이 없습니다. 직선이나 여러 곳에서 조금씩 차이가 났습니다.'}</div>`; return; }
     list.innerHTML = f.items.map(i => `
-      <div class="fb-item">
+      <div class="fb-item click" data-n="${i.n}">
         <div class="fb-c">${i.n}번 코너 <span class="muted">· ${i.left ? '좌' : '우'}</span></div>
         <div class="fb-t mono b ${f.newPb ? 'green' : 'bad'}">${f.newPb ? '−' : '+'}${(i.ms / 1000).toFixed(3)}</div>
         <div class="fb-r">${i.reasons.length ? esc(i.reasons.join(' · ')) : '<span class="dim">뚜렷한 원인 없음 (라인 차이일 수 있음)</span>'}</div>
-      </div>`).join('') + `<div class="note">${f.newPb ? '이전 개인 최고보다 많이 줄인 코너입니다. 원인은 이전 최고 랩 쪽에서 본 것입니다.' : '개인 최고 랩보다 많이 잃은 코너와 그 까닭입니다. 자세한 건 비교 탭에서 볼 수 있습니다.'}</div>`;
+      </div>`).join('') + `<div class="note">${f.newPb ? '이전 개인 최고보다 많이 줄인 코너입니다. 원인은 이전 최고 랩 쪽에서 본 것입니다. 코너를 누르면 비교 탭에서 두 랩의 그 코너를 보여 줍니다.' : '개인 최고 랩보다 많이 잃은 코너와 그 까닭입니다. 코너를 누르면 비교 탭에서 두 랩의 그 코너를 보여 줍니다.'}</div>`;
+    $$('.fb-item', list).forEach(r => r.onclick = () => tabs.compare.openPair({ track: data.track, car: data.car, a: f.refId, b: f.lapId, n: +r.dataset.n }));
   }
 
   function tick() {

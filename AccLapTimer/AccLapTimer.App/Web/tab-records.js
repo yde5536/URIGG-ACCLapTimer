@@ -24,7 +24,7 @@ tabs.records = (() => {
         </div>
         <div id="rLapBox" hidden><canvas id="trend" style="margin-top:12px"></canvas></div>
       </div>
-      ${potHtml('rPot', '코너마다 내가 낸 최고 기록을 모으면 가장 빠른 랩보다 줄일 수 있는 시간.')}
+      ${potHtml('rPot', '코너마다 내가 낸 최고 기록을 모으면 가장 빠른 랩보다 줄일 수 있는 시간. 행을 누르면 아래 지도에서 그 코너를 보여 줍니다.')}
       ${offHtml('rOff')}
       <div class="panel gap">
         <div class="head"><h2>전체 랩</h2><button class="btn sm" id="rLapsBtn"></button></div>
@@ -86,7 +86,7 @@ tabs.records = (() => {
           { v: lap(x.top5), cls: 'mono' }, { v: String(x.laps), cls: 'mono' }] };
       }),
       row => tabs.analysis.goDate(me.track, me.car, row.d));
-    potFill(el, 'rPot', o.potential, '주행 기록이 있는 유효 랩이 있어야 계산할 수 있습니다.');
+    potFill(el, 'rPot', o.potential, '주행 기록이 있는 유효 랩이 있어야 계산할 수 있습니다.', off);
     offFill(el, 'rOff', off, o.offtrack, (x, pts) => !x ? '' : pts.length
       ? `랩이 무효가 된 위치 ${pts.length}번${x.since ? ` (${x.since}부터)` : ''}` : '아직 기록된 트랙 이탈이 없습니다 (v0.14.0부터 기록).');
   }

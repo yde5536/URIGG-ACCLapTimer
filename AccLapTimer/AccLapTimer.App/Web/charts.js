@@ -649,6 +649,12 @@ class OffMap extends TrackMap {
   }
 }
 
+/** 코너 줄을 눌렀을 때: 그 지도로 화면을 옮기고 코너를 깜빡인다. */
+function goCorner(map, n) {
+  map.cv.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  setTimeout(() => map.flashCorner(n), 250);
+}
+
 // ---------- 이론 최고까지 · 코너별 꾸준함 · 트랙 이탈 (전체 기록 탭과 하루 탭이 같이 쓴다) ----------
 const potHtml = (id, note) => `
       <div class="panel gap">
@@ -657,7 +663,7 @@ const potHtml = (id, note) => `
         <div class="row cols3 gap" id="${id}Tiles"></div>
         <div id="${id}Tbl"></div><div class="empty" id="${id}Empty" hidden></div>
       </div>`;
-function potFill(el, id, p, empty) {
+function potFill(el, id, p, empty, map) {
   $(`#${id}Empty`, el).hidden = !!p; $(`#${id}Tbl`, el).hidden = !p; $(`#${id}Tiles`, el).hidden = !p;
   $(`#${id}Empty`, el).textContent = empty;
   if (!p) return;
@@ -666,10 +672,10 @@ function potFill(el, id, p, empty) {
     <div class="card"><div class="label">코너 최고를 모으면</div><div class="tile-v green">−${(p.total / 1000).toFixed(3)}</div><div class="sub">코너 구간만</div></div>
     <div class="card"><div class="label">이론 최고 (미니 섹터 25개 합)</div><div class="tile-v">${lap(p.ideal)}</div><div class="sub">유효 랩 ${p.laps}개</div></div>`;
   putTable($(`#${id}Tbl`, el), [{ t: '코너' }, { t: '가장 빠른 랩에서', r: 1 }, { t: '그 코너 최고', r: 1 }, { t: '줄일 수 있는 시간', r: 1 }, { t: '최고를 낸 랩' }],
-    [...p.items].sort((x, y) => x.n - y.n).map(g => ({ cells: [
+    [...p.items].sort((x, y) => x.n - y.n).map(g => ({ n: g.n, cells: [
       { v: `${g.n}번 코너 · ${g.left ? '좌' : '우'}`, cls: 'muted' }, { v: (g.mine / 1000).toFixed(3), cls: 'mono' }, { v: (g.top / 1000).toFixed(3), cls: 'mono' },
       g.gain >= 5 ? { v: `−${(g.gain / 1000).toFixed(3)}`, cls: 'mono b green' } : { v: '—', cls: 'muted' },
-      { v: g.gain < 5 ? '가장 빠른 랩' : g.from ? `${g.from.when} · 랩 ${g.from.lap}` : '—', cls: 'muted' }] })));
+      { v: g.gain < 5 ? '가장 빠른 랩' : g.from ? `${g.from.when} · 랩 ${g.from.lap}` : '—', cls: 'muted' }] })), row => goCorner(map, row.n));
 }
 const offHtml = id => `
       <div class="panel gap">
@@ -686,7 +692,7 @@ function offFill(el, id, map, o, note) {
   const list = [...count].sort((a, b) => b[1] - a[1]);
   putTable($(`#${id}Tbl`, el), [{ t: '위치' }, { t: '횟수', r: 1 }],
     list.map(([k, v]) => ({ n: k, cells: [{ v: k == null ? '직선 · 기타' : `${k}번 코너` }, { v: String(v), cls: 'mono b' }] })),
-    row => { if (row.n != null) { $(`#${id}Map`, el).scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => map.flashCorner(row.n), 250); } });
+    row => { if (row.n != null) goCorner(map, row.n); });
   $(`#${id}Tbl`, el).hidden = !list.length;
 }
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

@@ -86,6 +86,7 @@ public static class WebData
         var items = Coach.WhereLost(slow, fast, CornerCompare.Compare(slow, fast, corners));
         return new
         {
+            lapId = l.Id, refId = refRow.Id,
             lap = l.LapNumber, ms = l.LapTimeMs, valid = l.IsValid, newPb,
             vs = newPb ? "이전 개인 최고" : "개인 최고", refMs = refRow.LapTimeMs, diff = l.LapTimeMs - refRow.LapTimeMs,
             items = items.Select(i => new { n = i.Corner, left = i.Left, ms = R(i.LostMs, 0), reasons = i.Reasons }),

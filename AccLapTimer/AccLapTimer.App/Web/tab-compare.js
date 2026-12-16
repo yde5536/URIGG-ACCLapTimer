@@ -92,8 +92,7 @@ tabs.compare = (() => {
       </div>`).join('');
     $$('.fb-item', box).forEach(r => r.onclick = () => {
       const n = +r.dataset.n;
-      $('#map', el).scrollIntoView({ behavior: 'smooth', block: 'center' });
-      setTimeout(() => map.flashCorner(n), 250);
+      goCorner(map, n);
       setRange('c' + n);
     });
   }
@@ -110,7 +109,7 @@ tabs.compare = (() => {
   cornerSel.onchange = () => setRange(cornerSel.value ? 'c' + cornerSel.value : 'all');
   $('#cPrev', el).onclick = () => stepCorner(-1);
   $('#cNext', el).onclick = () => stepCorner(1);
-  let pickedCombo = null, list = null, pre = null, cornerRows = [], cornersAll = false, compareKey = '';
+  let pickedCombo = null, list = null, pre = null, pair = null, cornerRows = [], cornersAll = false, compareKey = '';
   const TOP = 10;
 
   // 랩 하나를 고르는 칸: 위에서 세션, 아래에서 그 세션의 랩
@@ -163,6 +162,9 @@ tabs.compare = (() => {
   /** 하루 탭에서 "이 세션 랩 비교": A = 세션 최고, B = 개인 최고(같으면 세션 2위). */
   function preselect(s) { pre = s; choose({ track: s.track, car: s.car }); tabs.compare.stale = true; }
 
+  /** 주행 탭의 "방금 랩" 코너에서: 랩 a와 b를 비교하고 그 코너를 보여 준다. */
+  function openPair(p) { pair = p; pre = null; choose({ track: p.track, car: p.car }); tabs.compare.stale = true; show('compare'); }
+
   async function load() {
     await loadCombos();
     let i = chosen ? findCombo(chosen.track, chosen.car) : -1;
@@ -178,7 +180,11 @@ tabs.compare = (() => {
     $('#cEmpty', el).hidden = ok; $('#cBody', el).hidden = !ok;
     if (!ok) { compareKey = ''; return; }
     const keepA = pa.selected, keepB = pb.selected, keepSa = $('#aSess', el).value, keepSb = $('#bSess', el).value;
-    if (pre) {
+    const want = pair; pair = null;
+    const wa = want && list.laps.find(l => l.id === want.a), wb = want && list.laps.find(l => l.id === want.b);
+    if (wa && wb) {
+      pa.fill(wa.sessionId, wa.id); pb.fill(wb.sessionId, wb.id);
+    } else if (pre) {
       const inSession = list.laps.filter(l => l.sessionId === pre.id).sort((a, b) => a.ms - b.ms);
       if (inSession.length) {
         const a = inSession[0];
@@ -201,6 +207,7 @@ tabs.compare = (() => {
     }
     compareKey = '';
     await run();
+    if (wa && wb) { goCorner(map, want.n); setRange('c' + want.n); }
   }
 
   async function run() {
@@ -250,11 +257,10 @@ tabs.compare = (() => {
         ] };
       }),
       row => {
-        $('#map', el).scrollIntoView({ behavior: 'smooth', block: 'center' });
-        setTimeout(() => map.flashCorner(row.n), 250);
+        goCorner(map, row.n);
         setRange('c' + row.n);
       });
   }
   $('#cMore', el).onclick = () => { cornersAll = !cornersAll; fillCorners(); };
-  return { el, load, preselect, combo: true };
+  return { el, load, preselect, openPair, combo: true };
 })();

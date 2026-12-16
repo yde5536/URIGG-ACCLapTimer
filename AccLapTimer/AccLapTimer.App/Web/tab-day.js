@@ -23,7 +23,7 @@ tabs.analysis = (() => {
         <div id="aDayHas"><canvas id="aTrend" style="margin-top:12px;height:220px"></canvas><div id="aSess"></div></div>
         <div class="empty" id="aDayEmpty" hidden>이날은 달린 랩이 없습니다.</div>
       </div>
-      ${potHtml('aPot', '이날 랩들로: 코너마다 이날 최고 기록을 모으면 이날 가장 빠른 랩보다 줄일 수 있는 시간.')}
+      ${potHtml('aPot', '이날 랩들로: 코너마다 이날 최고 기록을 모으면 이날 가장 빠른 랩보다 줄일 수 있는 시간. 행을 누르면 아래 지도에서 그 코너를 보여 줍니다.')}
       <div class="panel gap">
         <h2>코너별 꾸준함</h2>
         <div class="note" id="aSpreadNote"></div>
@@ -102,20 +102,20 @@ tabs.analysis = (() => {
     }).join('');
     groups.forEach((g, k) => putTable($(`.sess-tbl[data-k="${k}"]`, box), [{ t: '시각' }, ...LAP_COLS],
       g.laps.map(l => ({ cells: [{ v: l.at.slice(11), cls: 'muted' }, ...lapCells(l, t.best, bs)] }))));
-    potFill(el, 'aPot', d.potential, '이날 주행 기록이 있는 유효 랩이 없습니다.');
+    potFill(el, 'aPot', d.potential, '이날 주행 기록이 있는 유효 랩이 없습니다.', off);
     // 코너별 꾸준함: 흔들림(±)이 큰 코너부터
     const rows = [...(d.spread || [])].sort((x, y) => y.sd - x.sd), worst = rows.slice(0, 3).map(r => r.n);
     $('#aSpreadNote', el).textContent = d.spreadLaps >= 3
-      ? `이날 유효 랩 ${d.spreadLaps}개로, 코너마다 걸린 시간이 랩마다 얼마나 흔들렸는지. 흔들림이 큰 코너가 실수가 잦은 곳입니다.`
+      ? `이날 유효 랩 ${d.spreadLaps}개로, 코너마다 걸린 시간이 랩마다 얼마나 흔들렸는지. 흔들림이 큰 코너가 실수가 잦은 곳입니다. 행을 누르면 아래 지도에서 그 코너를 보여 줍니다.`
       : '이날 주행 기록이 있는 유효 랩이 3개 이상이어야 볼 수 있습니다.';
     putTable($('#aSpread', el), [{ t: '코너' }, { t: '흔들림 (±)', r: 1 }, { t: '평균 − 최고', r: 1 }, { t: '브레이크 시점 흔들림', r: 1 }, { t: '최저 속도 흔들림', r: 1 }],
-      rows.map(r => ({ cells: [
+      rows.map(r => ({ n: r.n, cells: [
         { v: `${r.n}번 코너 · ${r.left ? '좌' : '우'}`, cls: worst.includes(r.n) ? 'b' : 'muted' },
         { v: `±${(r.sd / 1000).toFixed(3)}`, cls: 'mono ' + (worst.includes(r.n) ? 'b orange' : '') },
         { v: `${((r.mean - r.best) / 1000).toFixed(3)}`, cls: 'mono' },
         { v: r.brakeSd == null ? '—' : `±${Math.round(r.brakeSd)} m`, cls: 'mono' },
         { v: `±${r.minSd.toFixed(1)} km/h`, cls: 'mono' },
-      ] })));
+      ] })), row => goCorner(off, row.n));
     $('#aSpread', el).hidden = !rows.length;
     offFill(el, 'aOff', off, d.offtrack, (o, pts) => !o ? '' : pts.length ? `이날 랩이 무효가 된 위치 ${pts.length}번` : '이날 기록된 트랙 이탈이 없습니다.');
   }
