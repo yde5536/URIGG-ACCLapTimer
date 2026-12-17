@@ -401,12 +401,11 @@ class TelemetryChart {
       series(L, k === 2 ? a.gas : a.brake, 0, 1, C.blue); series(L, k === 2 ? b.gas : b.brake, 0, 1, C.orange);
     }
     LANES.forEach(([title], k) => {
-      if (k === 1 && !this.full) title = '시간 차이 (이 구간 시작부터)';
+      if (k === 1) title = `${this.full ? title : '시간 차이 (이 구간 시작부터)'} · 아래 = 랩 A가 앞섬`;   // 설명을 제목 칸에 넣어 선과 겹치지 않게
       const L = this.lane(k), tw = measure(c, title, 11);
       c.fillStyle = C.panel; c.fillRect(L.l + 4, L.t + 2, tw + 8, 15);
       text(c, title, L.l + 8, L.t + 3, 11, C.muted);
     });
-    text(c, '아래 = 랩 A가 앞섬', df.r - 4, df.b - 16, 11, C.dim, { align: 'right' });
     // 섹터 경계 점선, 코너 번호 (위 두 줄)
     const inside = x => x >= this.plot.l - 1 && x <= this.plot.l + this.plot.w + 1;
     c.setLineDash([3, 3]);
@@ -517,7 +516,7 @@ class TrendChart {
       c.strokeStyle = C.line; c.lineWidth = 1; c.beginPath(); c.moveTo(P.l, y); c.lineTo(P.l + P.w, y); c.stroke();
       text(c, lap(ms), P.l - 8, y - 7, 11, C.dim, { mono: true, align: 'right' });
     }
-    text(c, '↑ 위로 갈수록 빠름', P.l, P.t + P.h + 8, 11, C.dim);
+    text(c, '↑ 위로 갈수록 빠름', P.l, P.t + P.h + 8, 11, C.dim, { halo: 4 });
     // 세션 경계
     let lastRight = -Infinity;
     c.setLineDash([3, 3]);
@@ -533,7 +532,7 @@ class TrendChart {
     if (clean.length) {
       const pb = Math.min(...clean.map(l => l.ms)), y = this.Y(pb);
       c.setLineDash([4, 3]); c.strokeStyle = C.purple; c.lineWidth = 1.5; c.beginPath(); c.moveTo(P.l, y); c.lineTo(P.l + P.w, y); c.stroke(); c.setLineDash([]);
-      text(c, `${this.bestLabel || '개인 최고'} ${lap(pb)}`, P.l + P.w, y - 16, 11, C.purpleInk, { align: 'right' });
+      text(c, `${this.bestLabel || '개인 최고'} ${lap(pb)}`, P.l + P.w, y - 16, 11, C.purpleInk, { align: 'right', halo: 4 });
     }
     c.strokeStyle = 'rgba(76,154,255,.44)'; c.lineWidth = 1.5; c.beginPath();
     let started = false;
@@ -680,7 +679,7 @@ const potHtml = (id, note) => `
       <div class="panel gap">
         <h2>코너별로 줄일 수 있는 시간</h2>
         <div class="note">${note}</div>
-        <div class="row cols3 gap" id="${id}Tiles"></div>
+        <div class="row cols3 tiles3 gap" id="${id}Tiles"></div>
         <div id="${id}Tbl"></div><div class="empty" id="${id}Empty" hidden></div>
       </div>`;
 function potFill(el, id, p, empty, map) {

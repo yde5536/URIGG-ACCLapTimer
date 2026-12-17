@@ -79,7 +79,7 @@ tabs.records = (() => {
     const gap = pb == null ? null : pb - t, done = gap != null && gap <= 0;
     const ideal = d.ideal != null && pb != null && !done
       ? (d.ideal <= t ? `이론 최고 ${lap(d.ideal)}로는 이미 닿는 기록입니다. 코너별 최고를 한 랩에 모으면 됩니다.` : `이론 최고 ${lap(d.ideal)}로도 ${((d.ideal - t) / 1000).toFixed(3)}초 모자랍니다. 코너마다 더 줄여야 합니다.`) : '';
-    box.innerHTML = `<div class="row cols3 gap" style="margin-top:4px">
+    box.innerHTML = `<div class="row cols3 tiles3 gap" style="margin-top:4px">
       <div class="card"><div class="label">목표</div><div class="tile-v">${lap(t)}</div></div>
       <div class="card"><div class="label">개인 최고</div><div class="tile-v purple">${lap(pb)}</div></div>
       <div class="card"><div class="label">${done ? '목표 달성' : '목표까지'}</div><div class="tile-v ${done ? 'green' : ''}">${gap == null ? '—' : done ? `−${(-gap / 1000).toFixed(3)}` : `${(gap / 1000).toFixed(3)}초`}</div>

@@ -140,7 +140,7 @@ tabs.wiki = (() => {
     $('#wOne', el).textContent = t.one; $('#wIntro', el).innerHTML = paras(t.intro);
     $('#wInfo', el).innerHTML = `<table class="winfo">${t.info.map(([a, b]) => `<tr><th>${esc(a)}</th><td>${esc(b)}</td></tr>`).join('')}</table>`;
     map.set({ ta: { x: t.x, z: t.z, speed: t.x.map(() => 0) }, corners: t.corners, sectorIdx: t.sector || [], lengthM: t.km * 1000, points: [],
-      circuit: { name: t.name, official: t.official, country: t.country } });
+      circuit: { name: t.ko, official: t.official, country: t.country } });
     putTable($('#wCorners', el), [{ t: '번호' }, { t: '이름' }, { t: '원래 이름' }, { t: '방향' }, { t: '출발선에서', r: 1 }],
       t.corners.map(k => ({ n: k.n, cells: [{ v: `${k.n}번`, cls: 'muted' }, { v: k.name, cls: 'b' }, { v: k.orig, cls: 'muted' }, { v: k.left ? '좌' : '우' },
         { v: `${(k.apex * t.km / t.x.length).toFixed(2)} km`, cls: 'mono muted' }] })),
