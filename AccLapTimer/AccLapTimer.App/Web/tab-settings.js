@@ -21,12 +21,12 @@ tabs.settings = (() => {
       <div id="stLan" hidden>
         <div class="inner gap"><div class="addr"><div>
           <div class="label">휴대폰 대시보드 (가로로 눕혀 쓰기)</div><div class="url" id="stDash"></div>
-          <div class="btns" style="margin-top:10px"><button class="btn" data-copy="stDash">주소 복사</button><button class="btn pc" data-do="openDash">이 PC에서 열어 보기</button></div>
-        </div><div class="qr"><img id="stQrDash" alt="대시보드 QR 코드"></div></div></div>
+          <div class="btns" style="margin-top:10px"><button class="btn" data-copy="stDash">주소 복사</button><button class="btn pc" data-do="openDash">이 PC에서 열어 보기</button><button class="btn" data-qr="Dash">QR 코드 보기</button></div>
+        </div><div class="qr" id="stQrDashBox" hidden><img id="stQrDash" alt="대시보드 QR 코드"></div></div></div>
         <div class="inner gap"><div class="addr"><div>
           <div class="label">앱 화면 (태블릿·휴대폰에서 기록·세션·비교 보기)</div><div class="url" id="stApp"></div>
-          <div class="btns" style="margin-top:10px"><button class="btn" data-copy="stApp">주소 복사</button><button class="btn pc" data-do="newKey">접속 키 새로 만들기</button></div>
-        </div><div class="qr"><img id="stQrApp" alt="앱 화면 QR 코드"></div></div></div>
+          <div class="btns" style="margin-top:10px"><button class="btn" data-copy="stApp">주소 복사</button><button class="btn pc" data-do="newKey">접속 키 새로 만들기</button><button class="btn" data-qr="App">QR 코드 보기</button></div>
+        </div><div class="qr" id="stQrAppBox" hidden><img id="stQrApp" alt="앱 화면 QR 코드"></div></div></div>
         <div class="warn" id="stMore" hidden></div>
         <div class="muted" id="stClients" style="font-size:13px;margin-top:10px"></div>
         <div class="filters pc" style="margin-top:14px"><span class="muted">포트</span><input type="number" id="stPort" min="1024" max="65535" style="width:96px"><button class="btn" id="stPortApply">적용</button></div>
@@ -67,6 +67,15 @@ tabs.settings = (() => {
     try { await navigator.clipboard.writeText(t); toast('주소를 복사했습니다.'); }
     catch { if (PC) { await act('copy', { text: t }); toast('주소를 복사했습니다.'); } }
   };
+  // QR 코드는 누를 때만, 한 번에 하나만 보인다 (두 개가 같이 있으면 다른 쪽을 잘못 찍기 쉽다)
+  let qrOpen = null;
+  function showQr() {
+    for (const k of ['Dash', 'App']) {
+      $(`#stQr${k}Box`, el).hidden = qrOpen !== k;
+      $(`[data-qr="${k}"]`, el).textContent = qrOpen === k ? 'QR 코드 닫기' : 'QR 코드 보기';
+    }
+  }
+  for (const b of $$('[data-qr]', el)) b.onclick = () => { qrOpen = qrOpen === b.dataset.qr ? null : b.dataset.qr; showQr(); };
   $('#stPortApply', el).onclick = async () => { await set('port', $('#stPort', el).value); load(); };
 
   async function load() {

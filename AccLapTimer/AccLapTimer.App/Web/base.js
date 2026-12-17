@@ -139,6 +139,12 @@ let settings = null;
 
 function show(name) {
   for (const b of $$('#tabs button')) b.classList.toggle('on', b.dataset.tab === name);
+  // 좁은 화면에서 탭 줄이 넘치면 고른 탭이 다 보이게 탭 줄만 옆으로 민다
+  requestAnimationFrame(() => {
+    const nav = $('#tabs'), b = $('#tabs button.on'); if (!b) return;
+    if (b.offsetLeft < nav.scrollLeft) nav.scrollLeft = b.offsetLeft;
+    else if (b.offsetLeft + b.offsetWidth > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = b.offsetLeft + b.offsetWidth - nav.clientWidth;
+  });
   $('#gearBtn').classList.toggle('on', name === 'settings');
   for (const t of Object.values(tabs)) t.el.hidden = true;
   const t = tabs[name];

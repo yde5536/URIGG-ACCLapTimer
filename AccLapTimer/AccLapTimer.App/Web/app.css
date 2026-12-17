@@ -31,7 +31,8 @@ button, select, input { font: inherit; color: inherit; }
 header { flex: none; background: var(--header); border-bottom: 1px solid var(--line); padding-top: env(safe-area-inset-top); }
 .bar { max-width: calc(1280px + var(--pad) * 2); margin: 0 auto; padding: 0 var(--pad) 0 calc(var(--pad) - 16px);
   display: flex; align-items: center; gap: 8px; padding-left: max(calc(var(--pad) - 16px), env(safe-area-inset-left)); padding-right: max(var(--pad), env(safe-area-inset-right)); }
-nav { display: flex; flex: 1; min-width: 0; }
+nav { position: relative; display: flex; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+nav::-webkit-scrollbar { display: none; }
 nav button { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); font-size: 15px;
   padding: 20px 16px 18px; cursor: pointer; white-space: nowrap; }
 nav button:hover { color: var(--ink); }
@@ -301,3 +302,7 @@ canvas { display: block; width: 100%; touch-action: pan-y; }
 .wkbar { height: 64px; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1px solid var(--line); }
 .wkbar i { display: block; width: min(28px, 70%); background: var(--blue); border-radius: 4px 4px 0 0; }
 .wfind { margin: 14px 0 10px; }
+nav button { flex: none; white-space: nowrap; }
+.note-ver ul { margin: 10px 0 0; padding-left: 20px; line-height: 1.7; }
+.note-ver li + li { margin-top: 4px; }
+.note-ver.new { border-color: var(--blue); }
