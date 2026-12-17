@@ -71,11 +71,7 @@ tabs.wiki = (() => {
     '컵카': '한 제조사의 똑같은 차로만 겨루는 원메이크 시리즈의 경주차입니다. 차의 성능이 모두 같아 실력 차이가 그대로 드러납니다. ACC 안에서는 GTC와 TCX 클래스로 나옵니다.',
   };
   /** 한 문서에 묶인 차량 이름들: [[이름, 세대]]. 세대가 하나뿐인 차는 세대를 비워 둔다. */
-  const vers = k => CARS[k].ver ?? [[k, '']];
-  const carName = name => {
-    for (const k in CARS) { const v = vers(k).find(a => a[0] === name); if (v) return CARS[k].ko + (v[1] ? ` · ${v[1]}` : ''); }
-    return name;
-  };
+  const vers = carVers;
   const rich = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
   const paras = a => a.map(s => `<p>${rich(s)}</p>`).join('');
 
@@ -93,14 +89,14 @@ tabs.wiki = (() => {
     $('#wHead', el).textContent = kind === 'car' ? '차량 도감' : '서킷 도감';
     $('#wClass', el).innerHTML = kind === 'car' ? paras([CLS[cls]]) : '';
     if (kind === 'car') {
-      $('#wCards', el).innerHTML = Object.entries(CARS).filter(([, v]) => v.cls === cls).sort((a, b) => a[1].ko.localeCompare(b[1].ko)).map(([k, v]) => {
+      $('#wCards', el).innerHTML = Object.entries(CARS).filter(([, v]) => v.cls === cls).sort((a, b) => a[1].ko.localeCompare(b[1].ko, 'ko')).map(([k, v]) => {
         const run = combos.list.some(c => vers(k).some(a => a[0] === c.car));
         return `<button class="card wcard" data-id="${k}"><img src="car-${k}.jpg?k=${encodeURIComponent(KEY)}" alt="" loading="lazy"><b>${esc(v.ko)}</b><span>${esc(v.country)} · ${esc(v.short)}</span>
           <small class="${run ? 'green' : 'dim'}">${run ? '타 본 차' : '아직 안 타 봄'}</small></button>`;
       }).join('');
       return;
     }
-    $('#wCards', el).innerHTML = Object.values(WIKI).sort((a, b) => a.name.localeCompare(b.name)).map(t => {
+    $('#wCards', el).innerHTML = Object.values(WIKI).sort((a, b) => a.ko.localeCompare(b.ko, 'ko')).map(t => {
       const run = combos.list.some(c => c.track === t.id);
       return `<button class="card wcard" data-id="${t.id}">${shape(t)}<b>${esc(t.ko)}</b><span>${esc(t.country)} · ${t.km.toFixed(2)} km · 코너 ${t.corners.length}개</span>
         <small class="${run ? 'green' : 'dim'}">${run ? '달린 서킷' : '아직 안 달림'}</small></button>`;

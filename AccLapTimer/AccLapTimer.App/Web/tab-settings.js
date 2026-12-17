@@ -55,7 +55,13 @@ tabs.settings = (() => {
     i.disabled = !PC;
     i.onchange = async () => { await set(i.dataset.set, i.checked); load(); };
   }
-  for (const b of $$('[data-do]', el)) b.onclick = async () => { b.disabled = true; await act(b.dataset.do); b.disabled = false; load(); };
+  for (const b of $$('[data-do]', el)) b.onclick = async () => {
+    if (b.dataset.do === 'newKey' && !confirm('접속 키를 새로 만들면 지금 쓰던 주소와 QR 코드로는 더 이상 접속할 수 없습니다. 다른 기기는 새 주소로 다시 접속해야 합니다. 계속할까요?')) return;
+    b.disabled = true; const r = await act(b.dataset.do); b.disabled = false;
+    // 키가 바뀌면 옛 키로는 아무것도 못 불러오므로 새 키로 이 화면을 다시 연다.
+    if (r?.key) { const q = new URLSearchParams(location.search); q.set('k', r.key); q.set('tab', 'settings'); localStorage.setItem('appKey', r.key); location.replace(`${location.pathname}?${q}`); return; }
+    load();
+  };
   for (const b of $$('[data-copy]', el)) b.onclick = async () => {
     const t = $('#' + b.dataset.copy, el).textContent;
     try { await navigator.clipboard.writeText(t); toast('주소를 복사했습니다.'); }

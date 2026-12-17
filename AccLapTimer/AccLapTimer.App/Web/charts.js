@@ -608,7 +608,7 @@ class DayChart {
         { s: `최고        ${lap(d.best)}`, size: 13, color: C.purpleInk, mono: true },
         { s: `빠른 ${d.topN}랩 평균 ${lap(d.top5)}`, size: 13, color: C.blue, mono: true },
       ];
-      if (prev) lines.push({ s: `전날 대비 최고 ${delta(d.best - prev.best)} · 평균 ${delta(d.top5 - prev.top5)}`, size: 12, color: C.ink });
+      if (prev) lines.push({ s: `지난번 대비 최고 ${delta(d.best - prev.best)} · 평균 ${delta(d.top5 - prev.top5)}`, size: 12, color: C.ink });
       tipBox(c, lines, x, P.t + P.h / 2, P.l + P.w, h);
     }
   }

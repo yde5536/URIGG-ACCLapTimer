@@ -144,7 +144,9 @@ public class StoreAndAnalysisTests : IDisposable
         Assert.Equal(3, store.SessionLaps(sid).Count);
         Assert.Single(store.LapsWithTrace("monza", "ferrari_296_gt3"));
 
+        Assert.True(store.SessionExists(sid));
         store.DeleteSession(sid);
+        Assert.False(store.SessionExists(sid));
         Assert.Empty(store.Sessions(null, null));
         Assert.Null(store.LoadTrace(id1));
     }

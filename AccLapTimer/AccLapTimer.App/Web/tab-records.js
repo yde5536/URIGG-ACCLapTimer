@@ -78,7 +78,7 @@ tabs.records = (() => {
     if (picked !== me) return;
     days.set(o.days);
     const rows = [...o.days].reverse();
-    putTable($('#rDayTable', el), [{ t: '날짜' }, { t: '최고', r: 1 }, { t: '전날 대비', r: 1 }, { t: '빠른 5랩 평균', r: 1 }, { t: '유효 랩', r: 1 }],
+    putTable($('#rDayTable', el), [{ t: '날짜' }, { t: '최고', r: 1 }, { t: '지난번 대비', r: 1 }, { t: '빠른 5랩 평균', r: 1 }, { t: '유효 랩', r: 1 }],
       rows.slice(0, 30).map((x, k) => {
         const prev = rows[k + 1], dd = prev ? x.best - prev.best : null;
         return { d: x.date, cells: [{ v: x.date, cls: 'muted' }, { v: lap(x.best), cls: 'mono purple' },

@@ -163,7 +163,15 @@ function markStale() {
 // ---------- 서킷·차량 조합 ----------
 let combos = null;
 async function loadCombos() { combos = await api('combos'); return combos; }
-function comboItems() { return (combos?.list || []).map((c, i) => ({ value: i, text: c.label })); }
+// 화면에 보이는 이름: 도감(wiki-tracks.js, wiki-cars.js)의 한국어 이름을 쓰고, 도감에 없으면 원래 이름 그대로.
+const trackKo = (id, en) => (typeof WIKI !== 'undefined' && WIKI[id]?.ko) || en || id;
+const carVers = k => CARS[k].ver ?? [[k, '']];
+function carName(id) {
+  if (typeof CARS === 'undefined') return id;
+  for (const k in CARS) { const v = carVers(k).find(a => a[0] === id); if (v) return CARS[k].ko + (v[1] ? ` · ${v[1]}` : ''); }
+  return id;
+}
+function comboItems() { return (combos?.list || []).map((c, i) => ({ value: i, text: `${trackKo(c.track, c.label.split(' · ')[0])} · ${carName(c.car)}` })); }
 function findCombo(track, car) { return (combos?.list || []).findIndex(c => c.track === track && c.car === car); }
 
 // 지금 고른 서킷·차량: 전체 기록·하루·비교 탭이 같이 쓴다. 주행을 시작하면 그 서킷·차량으로 바뀐다 (main.js).

@@ -80,8 +80,8 @@ tabs.drive = (() => {
         load();
       }
     }
-    $('#dTrack', el).textContent = driving ? s.trackName : data?.trackName || '—';
-    $('#dCar', el).textContent = driving ? s.car : data?.car || '—';
+    $('#dTrack', el).textContent = driving ? trackKo(s.track, s.trackName) : data?.track ? trackKo(data.track, data.trackName) : '—';
+    $('#dCar', el).textContent = driving ? carName(s.car) : data?.car ? carName(data.car) : '—';
     $('#dSession', el).textContent = driving ? s.session : '—';
     $('#dTyre', el).textContent = driving ? s.tyre : '—';
     $('#dLapTitle', el).textContent = driving ? `현재 랩 · 랩 ${s.lap}` : '현재 랩';

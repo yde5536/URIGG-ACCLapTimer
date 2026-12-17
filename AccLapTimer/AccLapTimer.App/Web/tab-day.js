@@ -66,8 +66,11 @@ tabs.analysis = (() => {
   }
   // 다른 탭(전체 기록의 성장 기록 표)에서 날짜를 눌러 들어올 때
   function goDate(track, car, d) { choose({ track, car }); date = d; tabs.analysis.stale = true; show('analysis'); }
+  let req = 0;   // 날짜를 빨리 여러 번 바꾸면 늦게 온 옛 응답이 새 화면을 덮지 않게
   async function show2() {
+    const my = ++req;
     const d = await api('day', { track: picked.track, car: picked.car, date });
+    if (my !== req) return;
     const t = d.day, td = dayOf(t.date);
     cur = t.date; runDays = d.dates.filter(x => x.laps > 0).map(x => x.date);
     $('#aDate', el).innerHTML = `${td.getFullYear()}년 ${td.getMonth() + 1}월 ${td.getDate()}일 <span class="wd">${WD[td.getDay()]}요일</span>`;

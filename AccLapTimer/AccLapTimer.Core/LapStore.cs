@@ -333,6 +333,15 @@ public sealed class LapStore
         return list;
     }
 
+    public bool SessionExists(long sessionId)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT 1 FROM sessions WHERE id=$s";
+        cmd.Parameters.AddWithValue("$s", sessionId);
+        return cmd.ExecuteScalar() != null;
+    }
+
     /// <summary>세션과 그 랩·주행 기록을 모두 지운다.</summary>
     public void DeleteSession(long sessionId)
     {

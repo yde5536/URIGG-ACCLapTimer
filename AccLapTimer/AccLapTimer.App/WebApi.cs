@@ -33,7 +33,9 @@ public sealed class WebApi(AppServices svc, MainWindow win)
                     "/api/do" => await await _ui.InvokeAsync(() => Do(b)).Task,
                     _ => "없는 주소입니다.",
                 };
-                return WebResponse.Json(DashJson.S(new { ok = msg == null, message = msg }));
+                // 접속 키를 바꾸면 이 PC 화면도 새 키로 다시 열어야 하므로 새 키를 돌려준다 (POST는 이 PC에서만 받는다).
+                string? key = r.Path == "/api/do" && b.TryGetProperty("action", out var a) && a.GetString() == "newKey" ? svc.Web.Key : null;
+                return WebResponse.Json(DashJson.S(new { ok = msg == null, message = msg, key }));
             }
             return WebResponse.Text(400, "지원하지 않는 요청입니다.");
         }
@@ -171,6 +173,7 @@ public sealed class WebApi(AppServices svc, MainWindow win)
                 return null;
             case "deleteSession":
                 svc.Store.DeleteSession(b.GetProperty("id").GetInt64());
+                svc.Recorder.DataChanged();
                 svc.NotifyDataChanged();
                 return null;
             default: return "알 수 없는 동작입니다.";

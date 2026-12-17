@@ -38,6 +38,7 @@ public sealed class Recorder : IDisposable
     private (string, string)? _pbKey;
     private LapRow? _pb;
     private LapTrace? _pbTrace;
+    private volatile bool _dataChanged;
 
     public Recorder(LapStore store) => _store = store;
 
@@ -54,6 +55,21 @@ public sealed class Recorder : IDisposable
 
     /// <summary>오류가 났을 때 (기록 스레드에서 호출된다).</summary>
     public event Action<Exception>? Error;
+
+    /// <summary>
+    /// 기록이 밖에서 지워졌다고 알린다 (세션 삭제). 기록기 스레드가 다음 차례에
+    /// 없어진 세션 번호를 잊고(다음 랩은 새 세션으로 저장) 개인 최고 기준을 다시 불러온다.
+    /// </summary>
+    public void DataChanged() => _dataChanged = true;
+
+    private void ApplyDataChange()
+    {
+        if (!_dataChanged) return;
+        _dataChanged = false;
+        foreach (var (gen, sid) in _sessionIds.ToList())
+            if (!_store.SessionExists(sid)) _sessionIds.Remove(gen);
+        _pbKey = null;
+    }
 
     public void Start()
     {
@@ -82,6 +98,7 @@ public sealed class Recorder : IDisposable
             try
             {
                 double now = clock.Elapsed.TotalSeconds;
+                ApplyDataChange();
 
                 // 1. 게임 연결: 꺼져 있으면 기다렸다가 켜지면 자동 연결
                 if (!_shm.IsOpen)
