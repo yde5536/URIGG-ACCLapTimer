@@ -222,7 +222,50 @@ function namesOf(d) {
 /** "3번 코너" 또는 이름이 있으면 "3번 코너 (쿠르바 그란데)". names = Map(n → 이름). */
 const cornerLabel = (n, names) => names?.get(n) ? `${n}번 코너 (${names.get(n)})` : `${n}번 코너`;
 
-function comboItems() { return (combos?.list || []).map((c, i) => ({ value: i, text: `${trackKo(c.track, c.label.split(' · ')[0])} · ${carName(c.car)}` })); }
+function carCls(id) {
+  if (typeof CARS === 'undefined') return '';
+  for (const k in CARS) if (carVers(k).some(a => a[0] === id)) return CARS[k].cls;
+  return '';
+}
+/**
+ * 서킷 · 차량 두 칸 (전체 기록 · 하루 · 비교 탭).
+ * 서킷 칸은 최근에 달린 서킷부터, 차량 칸은 그 서킷에서 타 본 차만 최근에 탄 차부터 (combos.list가 최근 순).
+ * 서킷을 바꾸면 그 서킷에서 마지막으로 탄 차가 골라진다. allLabel을 주면 차량 칸 맨 위에 "전체" 칸이 생긴다.
+ * onPick(조합, 전체인지): 전체일 때 조합은 그 서킷에서 마지막으로 탄 차 (다른 탭이 따라가도록).
+ */
+function comboPicker(tSel, cSel, onPick, allLabel) {
+  const list = () => combos?.list || [];
+  let all = false;
+  function fillCars(track, i) {
+    const items = list().map((c, k) => ({ c, k })).filter(x => x.c.track === track)
+      .map(x => ({ value: x.k, text: carName(x.c.car) + (x.c.best != null ? ` · ${lap(x.c.best)}` : '') }));
+    if (allLabel) items.unshift({ value: 'all', text: allLabel });
+    fillSelect(cSel, items, all ? 'all' : i);
+  }
+  /** 칸을 채운다. keepAll이 아니면 "전체"를 풀고 차 하나로 (다른 탭에서 서킷·차량을 바꿔 들어왔을 때). */
+  function set(i, keepAll) {
+    if (!keepAll) all = false;
+    const c = list()[i];
+    if (!c) { tSel.innerHTML = cSel.innerHTML = ''; return null; }
+    const seen = new Set();
+    fillSelect(tSel, list().filter(x => !seen.has(x.track) && seen.add(x.track))
+      .map(x => ({ value: x.track, text: trackKo(x.track, x.label.split(' · ')[0]) })), c.track);
+    fillCars(c.track, i);
+    return c;
+  }
+  tSel.onchange = () => {
+    const i = list().findIndex(c => c.track === tSel.value);
+    fillCars(tSel.value, i);
+    onPick(list()[i], all);
+  };
+  cSel.onchange = () => {
+    all = cSel.value === 'all';
+    onPick(all ? list().find(c => c.track === tSel.value) : list()[+cSel.value], all);
+  };
+  /** 차 하나를 고른다 ("전체"에서 표의 행을 눌렀을 때). */
+  function pick(i) { all = false; const c = set(i); if (c) onPick(c, false); }
+  return { set, pick, get all() { return all; } };
+}
 function findCombo(track, car) { return (combos?.list || []).findIndex(c => c.track === track && c.car === car); }
 
 // 지금 고른 서킷·차량: 전체 기록·하루·비교 탭이 같이 쓴다. 주행을 시작하면 그 서킷·차량으로 바뀐다 (main.js).

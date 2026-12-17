@@ -2,7 +2,7 @@
 // ---------- 비교 ----------
 tabs.compare = (() => {
   const el = page('compare', `
-    <div class="filters"><span class="label">서킷 · 차량</span><select class="wide" id="cCombo"></select></div>
+    <div class="filters"><span class="label">서킷</span><select class="trk" id="cTrack"></select><span class="label">차량</span><select class="wide" id="cCombo"></select></div>
     <div class="empty" id="cEmpty" hidden>주행 기록이 저장된 랩이 두 개 이상 있어야 비교할 수 있습니다. (설정 → 주행 기록 저장)</div>
     <div id="cBody">
       <div class="row cols2 gap">
@@ -162,7 +162,7 @@ tabs.compare = (() => {
   const minClean = laps => { const c = laps.filter(l => l.clean).map(l => l.ms); return c.length ? Math.min(...c) : null; };
   const pbMs = () => minClean(list.laps);
 
-  combo.onchange = () => { pickedCombo = combos.list[+combo.value]; choose(pickedCombo); loadList(true); };
+  const comboPick = comboPicker($('#cTrack', el), combo, c => { pickedCombo = c; choose(c); loadList(true); });
 
   /** 하루 탭에서 "이 세션 랩 비교": A = 세션 최고, B = 개인 최고(같으면 세션 2위). */
   function preselect(s) { pre = s; choose({ track: s.track, car: s.car }); tabs.compare.stale = true; }
@@ -174,8 +174,7 @@ tabs.compare = (() => {
     await loadCombos();
     let i = chosen ? findCombo(chosen.track, chosen.car) : -1;
     if (i < 0) i = combos.compare >= 0 ? combos.compare : 0;
-    fillSelect(combo, comboItems(), i);
-    pickedCombo = combos.list[i] || null;
+    pickedCombo = comboPick.set(i);
     await loadList(true);
   }
 
@@ -203,13 +202,16 @@ tabs.compare = (() => {
       }
       pre = null;
     } else if (defaults || !compareKey) {
-      // 기본: A = 모든 세션의 가장 빠른 랩(자동), B = 방금 랩. 방금 랩이 가장 빠르면 그 전까지의 가장 빠른 랩과.
-      const latest = list.laps[0], fastest = list.laps.filter(l => l.clean).sort((a, b) => a.ms - b.ms)[0];
-      let other = latest;
-      if (fastest && latest.id === fastest.id)
-        other = list.laps.slice(1).filter(l => l.clean).sort((a, b) => a.ms - b.ms)[0] || list.laps[1];
-      if (fastest) pa.fill(null, null); else pa.fill(latest.sessionId, latest.id);
-      pb.fill(other?.sessionId ?? null, other?.id ?? null);
+      // 기본: B = 가장 최근 유효 랩 (새 랩을 완주하면 그 랩으로 바뀐다. 무효·아웃·인 랩은 건너뜀),
+      // A = 가장 빠른 랩(자동). 가장 최근 유효 랩이 가장 빠른 랩이면 A는 나머지 중 가장 빠른 랩.
+      const clean = list.laps.filter(l => l.clean), byMs = (a, b) => a.ms - b.ms;   // list.laps는 최근 랩부터
+      const recent = clean[0] || list.laps[0], fastest = [...clean].sort(byMs)[0];
+      if (fastest && fastest.id !== recent.id) pa.fill(null, null);
+      else {
+        const a = clean.filter(l => l.id !== recent.id).sort(byMs)[0] || list.laps.find(l => l.id !== recent.id);
+        pa.fill(null, a?.id ?? null);
+      }
+      pb.fill(recent.sessionId, recent.id);
     } else {
       pa.fill(keepSa === '' ? null : +keepSa, keepA); pb.fill(keepSb === '' ? null : +keepSb, keepB);
     }

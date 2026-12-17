@@ -77,6 +77,30 @@ public class PracticeToolsTests : IDisposable
     }
 
     [Fact]
+    public void TrackCars_ListsEachCarFastestFirst()
+    {
+        var store = new LapStore(Path.Combine(_dir, "tc.db"));
+        var t = DateTime.Now.AddHours(-2);
+        long sid = store.CreateSession(t, "monza", "a", "PRACTICE");
+        store.InsertLap(L(t.AddMinutes(1), "a", 1, 109000), sid, false);
+        store.InsertLap(L(t.AddMinutes(2), "a", 2, 100000, valid: false), sid, false);   // 무효는 최고가 아니다
+        store.InsertLap(L(t.AddMinutes(3), "b", 1, 107000), sid, false);
+        store.InsertLap(L(t.AddMinutes(4), "b", 2, 108000), sid, false);
+        store.InsertLap(L(t.AddMinutes(5), "c", 1, 120000, pit: true), sid, false);       // 유효 랩 없는 차는 맨 뒤
+        store.InsertLap(new LapRecord(t.AddMinutes(6), "spa", "a", "PRACTICE", "p", 1, 140000, null, true, false, null, 1), sid, false);
+        using var d = JsonDocument.Parse(WebData.TrackCars(store, "monza"));
+        var cars = d.RootElement.GetProperty("cars").EnumerateArray().ToList();
+        Assert.Equal(["b", "a", "c"], cars.Select(c => c.GetProperty("car").GetString()));
+        Assert.Equal(107000, cars[0].GetProperty("best").GetInt32());
+        Assert.Equal(107500, cars[0].GetProperty("top5").GetInt32());
+        Assert.Equal(109000, cars[1].GetProperty("best").GetInt32());
+        Assert.Equal((1, 2), (cars[1].GetProperty("clean").GetInt32(), cars[1].GetProperty("laps").GetInt32()));
+        Assert.Equal(JsonValueKind.Null, cars[2].GetProperty("best").ValueKind);
+        using var cb = JsonDocument.Parse(WebData.Combos(store));
+        Assert.Contains(cb.RootElement.GetProperty("list").EnumerateArray(), c => c.GetProperty("car").GetString() == "b" && c.GetProperty("best").GetInt32() == 107000);
+    }
+
+    [Fact]
     public void Week_CountsLapsAndPersonalBestsFromMonday()
     {
         var store = new LapStore(Path.Combine(_dir, "w.db"));

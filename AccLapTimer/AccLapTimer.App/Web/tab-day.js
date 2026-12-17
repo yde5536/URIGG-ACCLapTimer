@@ -3,7 +3,7 @@
 tabs.analysis = (() => {
   const el = page('analysis', `
     <div class="adate"><span id="aDate"></span><span class="adate-note" id="aNoToday" hidden>오늘은 아직 기록 없음</span></div>
-    <div class="filters"><span class="label">서킷 · 차량</span><select class="wide" id="aCombo"></select></div>
+    <div class="filters"><span class="label">서킷</span><select class="trk" id="aTrack"></select><span class="label">차량</span><select class="wide" id="aCombo"></select></div>
     <div class="empty" id="aEmpty" hidden>아직 기록이 없습니다. ACC에서 랩을 완주하면 여기에 쌓입니다.</div>
     <div id="aBody">
       <div class="row daytop gap">
@@ -55,7 +55,7 @@ tabs.analysis = (() => {
   });
   const cal = new Calendar($('#aCal', el), d => { date = d; show2(); });
   let picked = null, date = '', runDays = [];   // date: '' = 기본 (오늘, 오늘 기록이 없으면 마지막으로 달린 날)
-  sel.onchange = () => { picked = combos.list[+sel.value]; choose(picked); show2(); };
+  const picker = comboPicker($('#aTrack', el), sel, c => { picked = c; choose(c); show2(); });
   $('#aToday', el).onclick = () => { date = ymd(new Date()); show2(); };
   $('#aYday', el).onclick = () => { const y = new Date(); y.setDate(y.getDate() - 1); date = ymd(y); show2(); };
   $('#aPrevRun', el).onclick = () => { const x = runDays.filter(d => d < cur).pop(); if (x) { date = x; show2(); } };
@@ -63,9 +63,7 @@ tabs.analysis = (() => {
   let cur = '';
   async function load() {
     await loadCombos();
-    const i = chosenIndex();
-    fillSelect(sel, comboItems(), i);
-    picked = combos.list[i] || null;
+    picked = picker.set(chosenIndex());
     $('#aEmpty', el).hidden = !!picked; $('#aBody', el).hidden = !picked;
     if (picked) show2();
   }

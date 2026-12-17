@@ -3,9 +3,14 @@
 // 고른 서킷·차량의 전체 기간: 요약 → 기록 추이(날짜별·랩별) → 코너별로 줄일 수 있는 시간 → 트랙 이탈 → 전체 랩(접어 둠)
 tabs.records = (() => {
   const el = page('records', `
-    <div class="filters"><span class="label">서킷 · 차량</span><select class="wide" id="rCombo"></select>
-      <label class="check"><input type="checkbox" id="rAll"> 무효·피트 랩 포함</label>
+    <div class="filters"><span class="label">서킷</span><select class="trk" id="rTrack"></select><span class="label">차량</span><select class="wide" id="rCombo"></select>
+      <label class="check" id="rAllBox"><input type="checkbox" id="rAll"> 무효·피트 랩 포함</label>
       <span class="sp"></span><button class="btn sm" id="rCsv">CSV로 내보내기</button></div>
+    <div class="panel gap" id="rCars" hidden>
+      <div class="head"><h2>차별 최고 기록</h2></div>
+      <div class="note" id="rCarsNote"></div>
+      <div id="rCarsTbl"></div>
+    </div>
     <div class="empty" id="rEmpty" hidden>아직 기록이 없습니다. ACC에서 랩을 완주하면 여기에 쌓입니다.</div>
     <div id="rBody">
       <div class="row cols5 gap">
@@ -44,7 +49,7 @@ tabs.records = (() => {
   const sel = $('#rCombo', el), all = $('#rAll', el);
   const chart = new TrendChart($('#trend', el)), days = new DayChart($('#rDays', el)), off = new OffMap($('#rOffMap', el));
   let picked = null, trend = 'day', lapsOpen = false, lapCount = 0;
-  sel.onchange = () => { picked = combos.list[+sel.value]; choose(picked); show2(); };
+  const picker = comboPicker($('#rTrack', el), sel, c => { picked = c; choose(c); show2(); }, '전체 차량 (차별 최고 기록)');
   all.onchange = () => show2();
   const trendNote = { day: '달린 날마다 유효 랩의 최고와 빠른 5랩 평균. 날짜를 누르면 하루 탭에서 그날을 봅니다.', lap: '랩 하나하나를 달린 순서대로. 점선은 세션 경계입니다.' };
   function setTrend(v) {
@@ -111,13 +116,46 @@ tabs.records = (() => {
 
   async function load() {
     await loadCombos();
-    const i = chosenIndex();
-    fillSelect(sel, comboItems(), i);
-    picked = combos.list[i] || null;
+    // 새 랩이 들어와 다시 읽을 때는 "전체 차량"을 그대로 두고, 다른 탭에서 서킷·차량을 바꿔 들어왔으면 그 차 하나로
+    const same = picked && chosen && chosen.track === picked.track && chosen.car === picked.car;
+    picked = picker.set(chosenIndex(), same);
     $('#rEmpty', el).hidden = !!picked; $('#rBody', el).hidden = !picked;
+    if (!picked) $('#rCars', el).hidden = true;
     if (picked) show2();
   }
+  // "전체 차량": 이 서킷에서 타 본 차마다 최고 기록을 나란히
+  async function showCars() {
+    const me = picked;
+    const d = await api('trackcars', { track: me.track });
+    if (picked !== me || !picker.all) return;
+    $('#rBody', el).hidden = true; $('#rCars', el).hidden = false;
+    const top = d.cars.find(c => c.best != null)?.best ?? null;
+    $('#rCarsNote', el).textContent = `${trackKo(d.track, d.name)}에서 타 본 차 ${d.cars.length}대를 유효 랩 최고 기록이 빠른 순서로 보여 줍니다. 행을 누르면 그 차의 전체 기록으로 갑니다.`;
+    const idx = car => combos.list.findIndex(c => c.track === me.track && c.car === car);
+    putTable($('#rCarsTbl', el),
+      // 휴대폰에서 옆으로 밀지 않아도 기록이 보이게 최고 · 차이를 차량 바로 옆에
+      [{ t: '순위' }, { t: '차량' }, { t: '최고', r: 1 }, { t: '1위와 차이', r: 1 }, { t: '빠른 5랩 평균', r: 1 }, { t: '유효 랩 / 전체', r: 1 }, { t: '클래스' }, { t: '마지막 주행' }],
+      d.cars.map(c => {
+        const first = c.best != null && c.best === top;
+        const rank = c.best == null ? null : 1 + d.cars.filter(x => x.best != null && x.best < c.best).length;   // 기록이 같으면 같은 순위
+        return { i: idx(c.car), cells: [
+          { v: rank != null ? String(rank) : '—', cls: first ? 'b purple' : 'muted' },
+          { v: carName(c.car), cls: 'wrapcell' + (first ? ' b' : '') },
+          { v: lap(c.best), cls: 'mono ' + (first ? 'b purple' : '') },
+          { v: c.best == null ? '—' : first ? '1위' : delta(c.best - top), cls: 'mono ' + (first ? 'purple' : 'muted') },
+          { v: c.top5 != null ? lap(c.top5) : '—', cls: 'mono' },
+          { v: `${c.clean} / ${c.laps}`, cls: 'mono muted' },
+          { v: carCls(c.car) || '—', cls: 'muted' },
+          { v: c.lastWhen || '—', cls: 'muted' },
+        ] };
+      }),
+      row => { if (row.i >= 0) picker.pick(row.i); });
+  }
   async function show2() {
+    const showAll = picker.all;
+    $('#rAllBox', el).hidden = showAll; $('#rCsv', el).hidden = showAll;
+    if (showAll) return showCars();
+    $('#rCars', el).hidden = true; $('#rBody', el).hidden = false;
     const me = picked;
     const d = await api('records', { track: me.track, car: me.car, all: all.checked ? 1 : 0 });
     if (picked !== me) return;

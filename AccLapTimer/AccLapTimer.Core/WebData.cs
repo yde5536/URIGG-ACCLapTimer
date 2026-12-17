@@ -41,7 +41,36 @@ public static class WebData
         DateTime latest = DateTime.MinValue;
         for (int i = 0; i < combos.Count; i++)
             if (store.LapsWithTrace(combos[i].Track, combos[i].Car).FirstOrDefault() is { } l && l.RecordedAt > latest) { latest = l.RecordedAt; compare = i; }
-        return J(new { list = combos.Select(c => new { track = c.Track, car = c.Car, label = $"{Format.Track(c.Track)} · {c.Car}" }), compare });
+        return J(new
+        {
+            list = combos.Select(c => new { track = c.Track, car = c.Car, label = $"{Format.Track(c.Track)} · {c.Car}", best = store.BestLap(c.Track, c.Car)?.LapTimeMs }),
+            compare,
+        });
+    }
+
+    /// <summary>
+    /// 전체 기록 탭 "차량 전체": 한 서킷에서 타 본 차마다 최고 · 빠른 5랩 평균 · 랩 수 · 마지막으로 달린 날.
+    /// 최고가 빠른 차부터, 유효 랩이 없는 차는 맨 뒤.
+    /// </summary>
+    public static string TrackCars(LapStore store, string track)
+    {
+        var now = DateTime.Now;
+        var cars = store.Combos().Where(c => c.Track == track).Select(c =>
+        {
+            var laps = store.Laps(track, c.Car, includeInvalid: true);
+            var clean = laps.Where(l => l.IsClean).OrderBy(l => l.LapTimeMs).ThenBy(l => l.Id).ToList();
+            var best = clean.FirstOrDefault();
+            var last = laps.Count > 0 ? laps.Max(l => l.RecordedAt) : (DateTime?)null;
+            return new
+            {
+                car = c.Car, best = best?.LapTimeMs, bestWhen = best == null ? null : Format.When(best.RecordedAt, now),
+                bestSectors = best?.Sectors,
+                top5 = clean.Count > 0 ? (int)Math.Round(clean.Take(5).Average(l => l.LapTimeMs)) : (int?)null, topN = Math.Min(5, clean.Count),
+                clean = clean.Count, laps = laps.Count(l => !l.IsPit),
+                last = last?.ToString("yyyy-MM-dd"), lastWhen = last is DateTime t ? Format.When(t, now) : null,
+            };
+        }).OrderBy(x => x.best ?? int.MaxValue).ToList();
+        return J(new { track, name = Format.Track(track), cars });
     }
 
     /// <summary>주행 탭: 개인 최고, 이번 세션 랩·최고·이론 최고.</summary>

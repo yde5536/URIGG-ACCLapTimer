@@ -97,6 +97,7 @@ select { height: 36px; background: var(--inner); border: 1px solid var(--input);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%23A0A6AE' fill='none' stroke-width='1.5'/%3E%3C/svg%3E");
   background-repeat: no-repeat; background-position: right 10px center; }
 select.wide { width: 320px; }
+select.trk { width: 220px; }
 input[type=text], input[type=number] { height: 34px; background: var(--inner); border: 1px solid var(--input); border-radius: 6px; padding: 0 8px; }
 .btn { min-height: 40px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--input); background: var(--btn); color: var(--ink);
   font-weight: 600; cursor: pointer; white-space: nowrap; }
@@ -188,7 +189,7 @@ canvas { display: block; width: 100%; touch-action: pan-y; }
   .pill { padding: 8px; }
   nav button { padding: 14px 10px 12px; font-size: 14px; }
   .icon { width: 38px; height: 38px; }
-  select.wide { width: 100%; }
+  select.wide, select.trk { width: 100%; }
   .filters > * { flex: 1 1 auto; }
   .time { font-size: 44px; }
   .tile-v, .big-v { font-size: 21px; }
@@ -313,3 +314,5 @@ nav button { flex: none; white-space: nowrap; }
 .goalin span { color: var(--muted); font-weight: 700; }
 .goalin .btn { margin-left: 4px; }
 .goalin > * { flex: none; }
+/* 표 안에서 긴 이름은 줄을 바꾼다 (휴대폰에서 옆 칸 기록이 밀려나지 않게) */
+td.wrapcell { white-space: normal; min-width: 120px; word-break: keep-all; }
