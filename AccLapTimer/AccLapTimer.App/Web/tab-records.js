@@ -4,7 +4,8 @@
 tabs.records = (() => {
   const el = page('records', `
     <div class="filters"><span class="label">서킷 · 차량</span><select class="wide" id="rCombo"></select>
-      <label class="check"><input type="checkbox" id="rAll"> 무효·피트 랩 포함</label></div>
+      <label class="check"><input type="checkbox" id="rAll"> 무효·피트 랩 포함</label>
+      <span class="sp"></span><button class="btn sm" id="rCsv">CSV로 내보내기</button></div>
     <div class="empty" id="rEmpty" hidden>아직 기록이 없습니다. ACC에서 랩을 완주하면 여기에 쌓입니다.</div>
     <div id="rBody">
       <div class="row cols5 gap">
@@ -13,6 +14,11 @@ tabs.records = (() => {
         <div class="card"><div class="label">표준편차</div><div class="tile-v" id="rSd">—</div></div>
         <div class="card"><div class="label">이론 최고 (미니 섹터 25개 합)</div><div class="tile-v" id="rIdeal">—</div></div>
         <div class="card"><div class="label">유효 랩 / 전체</div><div class="tile-v" id="rCount">—</div></div>
+      </div>
+      <div class="panel gap goal">
+        <div class="head"><h2>목표 랩타임</h2>
+          ${PC ? '<div class="filters" style="margin:0"><input type="text" id="rGoalIn" placeholder="예: 2:02.500" style="width:120px"><button class="btn sm" id="rGoalSet">정하기</button><button class="btn sm" id="rGoalClr">지우기</button></div>' : ''}</div>
+        <div id="rGoal"></div>
       </div>
       <div class="panel gap">
         <div class="head"><h2>기록 추이</h2><div class="seg" id="rTrendSeg"><button data-v="day" class="on">날짜별</button><button data-v="lap">랩별</button></div></div>
@@ -50,6 +56,36 @@ tabs.records = (() => {
     $('#rTable', el).hidden = !lapsOpen; $('#rNote', el).hidden = !lapsOpen || lapCount <= 300;
   }
   $('#rLapsBtn', el).onclick = () => { lapsOpen = !lapsOpen; lapsButton(); };
+  if (PC) {
+    const setGoal = async v => { if (picked && await act('setTarget', { track: picked.track, car: picked.car, value: v })) { $('#rGoalIn', el).value = ''; show2(); } };
+    $('#rGoalSet', el).onclick = () => setGoal($('#rGoalIn', el).value);
+    $('#rGoalIn', el).onkeydown = e => { if (e.key === 'Enter') setGoal($('#rGoalIn', el).value); };
+    $('#rGoalClr', el).onclick = () => setGoal('');
+  }
+  // CSV: PC 창은 저장 창을 띄우고, 다른 기기는 브라우저로 내려받는다
+  $('#rCsv', el).onclick = async () => {
+    if (!picked) return;
+    const q = { track: picked.track, car: picked.car, trackName: trackKo(picked.track), carName: carName(picked.car) };
+    if (PC) { await act('exportCsv', q); return; }
+    const r = await api('csv', { track: q.track, car: q.car, tn: q.trackName, cn: q.carName });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['\uFEFF' + r.csv], { type: 'text/csv;charset=utf-8' })); a.download = r.name;
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  };
+  /** 목표 랩타임: 개인 최고·이론 최고와 비교. */
+  function goal(d) {
+    const t = d.target, pb = d.bestClean, box = $('#rGoal', el);
+    if (t == null) { box.innerHTML = `<div class="note">${PC ? '이 서킷·차량으로 닿고 싶은 랩타임을 적어 두면 개인 최고와 얼마나 남았는지 보여 줍니다. 주행 탭에도 나옵니다.' : '목표 랩타임은 PC의 랩타임 기록기 창에서 정할 수 있습니다.'}</div>`; return; }
+    const gap = pb == null ? null : pb - t, done = gap != null && gap <= 0;
+    const ideal = d.ideal != null && pb != null && !done
+      ? (d.ideal <= t ? `이론 최고 ${lap(d.ideal)}로는 이미 닿는 기록입니다. 코너별 최고를 한 랩에 모으면 됩니다.` : `이론 최고 ${lap(d.ideal)}로도 ${((d.ideal - t) / 1000).toFixed(3)}초 모자랍니다. 코너마다 더 줄여야 합니다.`) : '';
+    box.innerHTML = `<div class="row cols3 gap" style="margin-top:4px">
+      <div class="card"><div class="label">목표</div><div class="tile-v">${lap(t)}</div></div>
+      <div class="card"><div class="label">개인 최고</div><div class="tile-v purple">${lap(pb)}</div></div>
+      <div class="card"><div class="label">${done ? '목표 달성' : '목표까지'}</div><div class="tile-v ${done ? 'green' : ''}">${gap == null ? '—' : done ? `−${(-gap / 1000).toFixed(3)}` : `${(gap / 1000).toFixed(3)}초`}</div>
+        <div class="sub">${done ? '목표보다 빠른 기록을 냈습니다. 새 목표를 정해 보세요.' : ''}</div></div></div>
+      ${ideal ? `<div class="note" style="margin-top:10px">${ideal}</div>` : ''}`;
+  }
 
   async function load() {
     await loadCombos();
@@ -66,6 +102,7 @@ tabs.records = (() => {
     const st = d.stats;
     $('#rBest', el).textContent = lap(d.bestClean); $('#rMean', el).textContent = lap(st.mean); $('#rSd', el).textContent = sd(st.sd);
     $('#rIdeal', el).textContent = lap(d.ideal); $('#rCount', el).textContent = `${st.clean} / ${st.count}`;
+    goal(d);
     chart.set(d.laps);
     const MAX = 300, shown = [...d.laps].reverse().slice(0, MAX);
     putTable($('#rTable', el),
@@ -86,9 +123,10 @@ tabs.records = (() => {
           { v: lap(x.top5), cls: 'mono' }, { v: String(x.laps), cls: 'mono' }] };
       }),
       row => tabs.analysis.goDate(me.track, me.car, row.d));
-    potFill(el, 'rPot', o.potential, '주행 기록이 있는 유효 랩이 있어야 계산할 수 있습니다.', off);
+    // 지도를 먼저 채운다: 코너 이름(namesOf)을 지도 데이터로 붙이므로
     offFill(el, 'rOff', off, o.offtrack, (x, pts) => !x ? '' : pts.length
       ? `랩이 무효가 된 위치 ${pts.length}번${x.since ? ` (${x.since}부터)` : ''}` : '아직 기록된 트랙 이탈이 없습니다 (v0.14.0부터 기록).');
+    potFill(el, 'rPot', o.potential, '주행 기록이 있는 유효 랩이 있어야 계산할 수 있습니다.', off);
   }
   return { el, load, combo: true };
 })();

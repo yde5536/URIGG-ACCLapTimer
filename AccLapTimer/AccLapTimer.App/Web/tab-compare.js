@@ -8,7 +8,7 @@ tabs.compare = (() => {
       <div class="row cols2 gap">
         <div class="card picker"><div><span class="swatch" style="background:var(--blue)"></span><span class="label">랩 A</span></div>
           <div class="label dim" style="margin:10px 0 4px">세션</div><select id="aSess"></select><div class="label dim" style="margin:10px 0 4px">랩</div><select id="aLap"></select></div>
-        <div class="card picker"><div><span class="swatch" style="background:var(--orange)"></span><span class="label">랩 B</span></div>
+        <div class="card picker"><div class="head"><div><span class="swatch" style="background:var(--orange)"></span><span class="label">랩 B</span></div><label class="check" style="font-size:12px"><input type="checkbox" id="bOther"> 같은 서킷의 다른 차 랩도</label></div>
           <div class="label dim" style="margin:10px 0 4px">세션</div><select id="bSess"></select><div class="label dim" style="margin:10px 0 4px">랩</div><select id="bLap"></select></div>
       </div>
       <div class="panel gap">
@@ -54,7 +54,7 @@ tabs.compare = (() => {
   function fillRangeBar() {
     const d = chart.d, cs = corners();
     $$('#cRangeSeg button', el).forEach(b => { if (b.dataset.r !== 'all') b.hidden = !d || d.sectorIdx.length < 2; });
-    cornerSel.innerHTML = '<option value="">선택</option>' + cs.map(k => `<option value="${k.n}">${k.n}번 코너 · ${k.left ? '좌' : '우'}</option>`).join('');
+    cornerSel.innerHTML = '<option value="">선택</option>' + cs.map(k => `<option value="${k.n}">${esc(cornerLabel(k.n, namesOf(d)))} · ${k.left ? '좌' : '우'}</option>`).join('');
     $('.cornerpick', el).hidden = !cs.length;
   }
   function setRange(r) {
@@ -86,7 +86,7 @@ tabs.compare = (() => {
     const box = $('#cSummary', el);
     box.innerHTML = items.map(i => `
       <div class="fb-item click" data-n="${i.n}">
-        <div class="fb-c">${i.n}번 코너 <span class="muted">· ${i.left ? '좌' : '우'}</span></div>
+        <div class="fb-c">${esc(cornerLabel(i.n, namesOf(d)))} <span class="muted">· ${i.left ? '좌' : '우'}</span></div>
         <div class="fb-t mono b ${sm.slow === 'A' ? 'blue' : 'orange'}">${(i.ms / 1000).toFixed(3)}초</div>
         <div class="fb-r">${i.reasons.length ? esc(i.reasons.join(' · ')) : '<span class="dim">뚜렷한 원인 없음 (라인 차이일 수 있음)</span>'}</div>
       </div>`).join('');
@@ -113,28 +113,30 @@ tabs.compare = (() => {
   const TOP = 10;
 
   // 랩 하나를 고르는 칸: 위에서 세션, 아래에서 그 세션의 랩
-  function picker(sessSel, lapSel) {
+  // src = 이 칸이 고를 랩 목록 (랩 B는 "다른 차 랩도"를 켜면 같은 서킷의 모든 차)
+  const carTag = c => pickedCombo && c && c !== pickedCombo.car ? `  ·  ${carName(c)}` : '';
+  function picker(sessSel, lapSel, src) {
     const p = {
       sessionId: null, lapId: null,
       fill(sessionId, lapId) {
-        const all = list.laps, pb = pbMs();
+        const all = src().laps, pb = pbMs();
         const items = [{ value: '', text: `모든 세션  ·  빠른 순 (${all.length}랩)` }];
-        for (const s of list.sessions) {
+        for (const s of src().sessions) {
           const laps = all.filter(l => l.sessionId === s.id);
           if (!laps.length) continue;
           const best = minClean(laps);
-          items.push({ value: s.id, text: `${s.when}  ·  ${s.session} ${laps.length}랩  ·  최고 ${lap(best)}${best != null && best === pb ? '  ·  ★ 개인 최고' : ''}` });
+          items.push({ value: s.id, text: `${s.when}  ·  ${s.session} ${laps.length}랩  ·  최고 ${lap(best)}${carTag(s.car) || (best != null && best === pb ? '  ·  ★ 개인 최고' : '')}` });
         }
         fillSelect(sessSel, items, sessionId ?? '');
         this.fillLaps(lapId);
       },
       fillLaps(lapId) {
-        const all = list.laps, pb = pbMs(), sid = sessSel.value === '' ? null : +sessSel.value;
-        const tags = (l, sb) => !l.valid ? '  ·  무효' : l.pit ? '  ·  피트' : l.ms === pb ? '  ·  ★ 개인 최고' : l.ms === sb ? '  ·  세션 최고' : '';
+        const all = src().laps, pb = pbMs(), sid = sessSel.value === '' ? null : +sessSel.value;
+        const tags = (l, sb) => carTag(l.car) + (!l.valid ? '  ·  무효' : l.pit ? '  ·  피트' : l.ms === pb && !carTag(l.car) ? '  ·  ★ 개인 최고' : l.ms === sb ? '  ·  세션 최고' : '');
         let items = [];
         if (sid == null) {
           const fastest = all.filter(l => l.clean).sort((a, b) => a.ms - b.ms)[0];
-          if (fastest) items.push({ value: 'auto', id: fastest.id, text: `가장 빠른 랩 (자동)  ·  ${lap(fastest.ms)}  ·  ${fastest.when}` });
+          if (fastest) items.push({ value: 'auto', id: fastest.id, text: `가장 빠른 랩 (자동)  ·  ${lap(fastest.ms)}  ·  ${fastest.when}${carTag(fastest.car)}` });
           [...all].sort((a, b) => (a.clean === b.clean ? a.ms - b.ms : a.clean ? -1 : 1))
             .forEach(l => items.push({ value: l.id, id: l.id, text: `${lap(l.ms)}  ·  ${l.when}  ·  랩 ${l.lap}${tags(l, null)}` }));
         } else {
@@ -153,7 +155,10 @@ tabs.compare = (() => {
     lapSel.onchange = () => run();
     return p;
   }
-  const pa = picker($('#aSess', el), $('#aLap', el)), pb = picker($('#bSess', el), $('#bLap', el));
+  let listB = null;
+  const otherCb = $('#bOther', el);
+  const pa = picker($('#aSess', el), $('#aLap', el), () => list), pb = picker($('#bSess', el), $('#bLap', el), () => listB);
+  otherCb.onchange = () => loadList(false);
   const minClean = laps => { const c = laps.filter(l => l.clean).map(l => l.ms); return c.length ? Math.min(...c) : null; };
   const pbMs = () => minClean(list.laps);
 
@@ -175,13 +180,16 @@ tabs.compare = (() => {
   }
 
   async function loadList(defaults) {
-    list = pickedCombo ? await api('comparelist', { track: pickedCombo.track, car: pickedCombo.car }) : { laps: [], sessions: [] };
-    const ok = list.laps.length >= 2;
+    const me = pickedCombo;
+    list = me ? await api('comparelist', { track: me.track, car: me.car }) : { laps: [], sessions: [] };
+    listB = me && otherCb.checked ? await api('comparelist', { track: me.track, car: me.car, other: 1 }) : list;
+    if (me !== pickedCombo) return;
+    const ok = list.laps.length >= 2 || (list.laps.length >= 1 && listB.laps.length >= 2);
     $('#cEmpty', el).hidden = ok; $('#cBody', el).hidden = !ok;
     if (!ok) { compareKey = ''; return; }
     const keepA = pa.selected, keepB = pb.selected, keepSa = $('#aSess', el).value, keepSb = $('#bSess', el).value;
     const want = pair; pair = null;
-    const wa = want && list.laps.find(l => l.id === want.a), wb = want && list.laps.find(l => l.id === want.b);
+    const wa = want && list.laps.find(l => l.id === want.a), wb = want && listB.laps.find(l => l.id === want.b);
     if (wa && wb) {
       pa.fill(wa.sessionId, wa.id); pb.fill(wb.sessionId, wb.id);
     } else if (pre) {
@@ -223,7 +231,8 @@ tabs.compare = (() => {
     if (a === b) { res.textContent = '같은 랩입니다'; res.style.color = C.ink; }
     else if (d.dom.lapDiff === 0) { res.textContent = '두 랩의 기록이 같습니다'; res.style.color = C.ink; }
     else { const aw = d.dom.lapDiff < 0; res.textContent = `랩 ${aw ? 'A' : 'B'}가 ${(Math.abs(d.dom.lapDiff) / 1000).toFixed(3)}초 빠름`; res.style.color = aw ? C.blue : C.orange; }
-    $('#cResultSub', el).textContent = `랩 A ${lap(d.a.ms)}   ·   랩 B ${lap(d.b.ms)}`;
+    const cars = d.a.car !== d.b.car;
+    $('#cResultSub', el).textContent = `랩 A ${lap(d.a.ms)}${cars ? ` (${carName(d.a.car)})` : ''}   ·   랩 B ${lap(d.b.ms)}${cars ? ` (${carName(d.b.car)})` : ''}`;
     $('#cShareA', el).style.flex = Math.max(0.001, d.dom.shareA); $('#cShareB', el).style.flex = Math.max(0.001, 1 - d.dom.shareA);
     $('#cShareAText', el).textContent = `랩 A가 빠른 구간 ${Math.round(d.dom.shareA * 100)}%`;
     $('#cShareBText', el).textContent = `랩 B가 빠른 구간 ${Math.round((1 - d.dom.shareA) * 100)}%`;
@@ -249,7 +258,7 @@ tabs.compare = (() => {
         const m = r.brakeLaterM;
         const brake = m == null ? '—' : Math.abs(m) < 3 ? '같음' : `${m > 0 ? 'A' : 'B'}가 ${Math.round(Math.abs(m))}m 늦게`;
         return { n: r.n, cells: [
-          { v: `${r.n}번 코너 · ${r.left ? '좌' : '우'}`, cls: 'muted' },
+          { v: `${cornerLabel(r.n, namesOf(map.d))} · ${r.left ? '좌' : '우'}`, cls: 'muted' },
           { v: `${Math.round(r.minA)} km/h`, cls: 'mono ' + (r.minA > r.minB + 0.5 ? 'b' : '') },
           { v: `${Math.round(r.minB)} km/h`, cls: 'mono ' + (r.minB > r.minA + 0.5 ? 'b' : '') },
           { v: brake, cls: m != null && Math.abs(m) >= 3 ? (m > 0 ? 'blue' : 'orange') : 'muted' },

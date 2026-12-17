@@ -12,7 +12,7 @@ public static class WebData
 
     public static object Lap(LapRow l, DateTime now) => new
     {
-        id = l.Id, sessionId = l.SessionId, at = l.RecordedAt.ToString("yyyy-MM-dd HH:mm"), when = Format.When(l.RecordedAt, now),
+        id = l.Id, sessionId = l.SessionId, car = l.Car, at = l.RecordedAt.ToString("yyyy-MM-dd HH:mm"), when = Format.When(l.RecordedAt, now),
         session = Format.Session(l.SessionType), lap = l.LapNumber, ms = l.LapTimeMs, s = l.Sectors,
         valid = l.IsValid, pit = l.IsPit, clean = l.IsClean, trace = l.HasTrace, status = Format.LapStatus(l),
     };
@@ -64,6 +64,7 @@ public static class WebData
         {
             track, trackName = track.Length > 0 ? Format.Track(track) : "", car, sessionId, lastSession = title,
             pb = pb == null ? null : new { ms = pb.LapTimeMs, at = pb.RecordedAt.ToString("yyyy-MM-dd HH:mm") },
+            target = track.Length > 0 ? store.Target(track, car) : null,
             best = best?.LapTimeMs, bestLap = best?.LapNumber, ideal, idealMini = mini, bestSectors = st.BestSectors,
             laps = laps.Select(l => Lap(l, now)),
             feedback = laps.Count > 0 ? Feedback(store, laps.MaxBy(l => l.Id)!) : null,
@@ -90,6 +91,8 @@ public static class WebData
             lap = l.LapNumber, ms = l.LapTimeMs, valid = l.IsValid, newPb,
             vs = newPb ? "이전 개인 최고" : "개인 최고", refMs = refRow.LapTimeMs, diff = l.LapTimeMs - refRow.LapTimeMs,
             items = items.Select(i => new { n = i.Corner, left = i.Left, ms = R(i.LostMs, 0), reasons = i.Reasons }),
+            // 코너 위치 (한 바퀴 중 비율): 화면에서 도감의 코너 이름을 붙일 때 쓴다
+            corners = corners.Select(c => new { n = c.Number, f = R(c.Apex / (double)other.Points, 4), left = c.Left }),
         };
     }
 
@@ -104,6 +107,7 @@ public static class WebData
         return J(new
         {
             stats = Stats(st), ideal, bestClean = laps.Where(l => l.IsClean).Select(l => (int?)l.LapTimeMs).Min(),
+            target = store.Target(track, car),
             laps = shown.OrderBy(l => l.RecordedAt).ThenBy(l => l.Id).Select(l => Lap(l, now)),
         });
     }
@@ -116,17 +120,88 @@ public static class WebData
         best = s.BestMs, mean = s.MeanMs is double m ? (int?)Math.Round(m) : null,
     };
 
-    /// <summary>비교 탭의 고를 거리: 주행 기록이 있는 랩(최근 순)과 그 랩들이 있는 세션.</summary>
-    public static string CompareList(LapStore store, string track, string car)
+    /// <summary>
+    /// 비교 탭의 고를 거리: 주행 기록이 있는 랩(최근 순)과 그 랩들이 있는 세션.
+    /// otherCars면 같은 서킷의 다른 차 랩도 넣는다 (랩 B를 다른 차로 고를 때).
+    /// </summary>
+    public static string CompareList(LapStore store, string track, string car, bool otherCars = false)
     {
         var now = DateTime.Now;
-        var laps = store.LapsWithTrace(track, car);
+        var laps = otherCars ? store.LapsWithTraceOnTrack(track) : store.LapsWithTrace(track, car);
         var ids = laps.Where(l => l.SessionId != null).Select(l => l.SessionId!.Value).ToHashSet();
         return J(new
         {
             laps = laps.Select(l => Lap(l, now)),
-            sessions = store.Sessions(track, car).Where(s => ids.Contains(s.Id)).Select(s => Session(s, now)),
+            sessions = store.Sessions(track, otherCars ? null : car).Where(s => ids.Contains(s.Id)).Select(s => Session(s, now)),
         });
+    }
+
+    /// <summary>
+    /// 한 주 연습 요약 (월요일부터 일요일까지). back = 몇 주 전 (0 = 이번 주).
+    /// 서킷·차량마다 랩 수와 이번 주 최고, 그 주 전까지의 개인 최고, 그 주에 개인 최고를 몇 번 갈아 치웠는지.
+    /// </summary>
+    public static string Week(LapStore store, int back, DateTime? today = null)
+    {
+        var now = DateTime.Now;
+        var day = (today ?? now).Date;
+        var from = day.AddDays(-(((int)day.DayOfWeek + 6) % 7) - 7 * back);   // 그 주 월요일
+        var to = from.AddDays(7);
+        var prevFrom = from.AddDays(-7);
+        var all = store.LapsSince(prevFrom);
+        var week = all.Where(l => l.RecordedAt >= from && l.RecordedAt < to).ToList();
+        var prev = all.Where(l => l.RecordedAt < from).ToList();
+        object Sum(List<LapRow> ls) => new
+        {
+            laps = ls.Count(l => !l.IsPit), clean = ls.Count(l => l.IsClean),
+            minutes = (int)Math.Round(ls.Sum(l => (double)l.LapTimeMs) / 60000),
+            days = ls.Select(l => l.RecordedAt.Date).Distinct().Count(),
+        };
+        var combos = week.GroupBy(l => (l.Track, l.Car)).Select(g =>
+        {
+            // 개인 최고를 갈아 치운 횟수: 이 조합의 정상 랩을 시간 순으로 훑으며 그때까지의 최고보다 빨랐던 랩
+            var clean = store.Laps(g.Key.Track, g.Key.Car, includeInvalid: false).Where(l => !l.IsPit && l.RecordedAt < to).ToList();
+            int? before = clean.Where(l => l.RecordedAt < from).Select(l => (int?)l.LapTimeMs).Min();
+            int? run = before; int pbs = 0;
+            foreach (var l in clean.Where(l => l.RecordedAt >= from))
+                if (run == null || l.LapTimeMs < run) { if (run != null) pbs++; run = l.LapTimeMs; }
+            int? best = g.Where(l => l.IsClean).Select(l => (int?)l.LapTimeMs).Min();
+            return new
+            {
+                track = g.Key.Track, car = g.Key.Car, trackName = Format.Track(g.Key.Track),
+                laps = g.Count(l => !l.IsPit), clean = g.Count(l => l.IsClean), best, before, pbs, first = before == null && best != null,
+            };
+        }).OrderByDescending(c => c.laps).ToList();
+        return J(new
+        {
+            from = from.ToString("yyyy-MM-dd"), to = to.AddDays(-1).ToString("yyyy-MM-dd"), back, current = back == 0,
+            days = Enumerable.Range(0, 7).Select(i =>
+            {
+                var d = from.AddDays(i); var ls = week.Where(l => l.RecordedAt.Date == d).ToList();
+                return new { date = d.ToString("yyyy-MM-dd"), laps = ls.Count(l => !l.IsPit), minutes = (int)Math.Round(ls.Sum(l => (double)l.LapTimeMs) / 60000), future = d > now.Date };
+            }),
+            sum = Sum(week), prev = Sum(prev),
+            pbs = combos.Sum(c => c.pbs),
+            combos = combos.Select(c => new { c.track, c.car, c.trackName, c.laps, c.clean, c.best, c.before, c.pbs, c.first }),
+            older = back < 520 && store.LapsBefore(from),
+        });
+    }
+
+    /// <summary>서킷·차량의 모든 랩을 CSV로 (엑셀에서 바로 열리게 BOM을 붙여 쓴다).</summary>
+    public static string Csv(LapStore store, string track, string car, string? trackName = null, string? carName = null)
+    {
+        var sb = new System.Text.StringBuilder();
+        static string Ms(int? v) => v is int x ? (x / 1000.0).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture) : "";
+        static string Q(string s) => s.Contains(',') || s.Contains('"') || s.Contains('\n') ? $"\"{s.Replace("\"", "\"\"")}\"" : s;
+        var laps = store.Laps(track, car, includeInvalid: true);
+        var notes = store.Notes(laps.Where(l => l.SessionId != null).Select(l => l.SessionId!.Value));
+        sb.Append("날짜,시각,서킷,차량,세션,랩,랩타임,랩타임(초),S1,S2,S3,유효,피트,상태,세션 메모\r\n");
+        foreach (var l in laps)
+            sb.Append(string.Join(",",
+                l.RecordedAt.ToString("yyyy-MM-dd"), l.RecordedAt.ToString("HH:mm:ss"), Q(trackName ?? Format.Track(track)), Q(carName ?? car), Q(Format.Session(l.SessionType)),
+                l.LapNumber, Format.Lap(l.LapTimeMs), Ms(l.LapTimeMs), Ms(l.S1), Ms(l.S2), Ms(l.S3),
+                l.IsValid ? "O" : "X", l.IsPit ? "O" : "", Q(Format.LapStatus(l)),
+                Q(l.SessionId is long sid && notes.TryGetValue(sid, out var n) ? n : ""))).Append("\r\n");
+        return sb.ToString();
     }
 
     // ---- 전체 기록 탭의 전체 기간 통계 · 하루 탭의 그날 통계 ----
@@ -176,7 +251,7 @@ public static class WebData
             sectorIdx = idx,
             corners = corners.Select(c => new { n = c.Number, start = c.Start, end = c.End, apex = c.Apex, left = c.Left, angle = R(c.AngleDeg, 1) }),
             lengthM = R(Corners.LengthM(t), 1),
-            circuit = new { name = Format.Track(track), official = info?.Official ?? "", country = info?.Country ?? "" },
+            circuit = new { id = track, name = Format.Track(track), official = info?.Official ?? "", country = info?.Country ?? "" },
             points = offs.Select(o => new { x = R(o.Off.X, 1), z = R(o.Off.Z, 1), n = Coach.CornerAt(o.Off.Position, ranges, t.Points), when = Format.When(o.At, now) }),
             invalid, since = offs.Count > 0 ? offs[0].At.ToString("yyyy-MM-dd") : null,
         };
@@ -276,6 +351,7 @@ public static class WebData
                 brakeSd = c.BrakeSdM is double b ? R(b, 1) : (double?)null, minSd = R(c.MinSpeedSd, 1),
             }),
             offtrack = OffJson(map, offs, dayAll.Count(l => !l.IsValid), track, now),
+            notes = store.Notes(dayAll.Where(l => l.SessionId != null).Select(l => l.SessionId!.Value)).ToDictionary(k => k.Key.ToString(), k => k.Value),
         });
     }
 
@@ -326,7 +402,7 @@ public static class WebData
                 items = lost.Select(i => new { n = i.Corner, left = i.Left, ms = R(i.LostMs, 0), reasons = i.Reasons }),
             },
             lengthM = R(Corners.LengthM(ta), 1),
-            circuit = new { name = Format.Track(la.Track), official = info?.Official ?? "", country = info?.Country ?? "" },
+            circuit = new { id = la.Track, name = Format.Track(la.Track), official = info?.Official ?? "", country = info?.Country ?? "" },
         });
     }
 }

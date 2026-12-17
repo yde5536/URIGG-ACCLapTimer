@@ -54,7 +54,9 @@ public sealed class WebApi(AppServices svc, MainWindow win)
             "/api/combos" => WebData.Combos(store),
             "/api/drive" => WebData.Drive(store, r.Q("track"), r.Q("car"), long.TryParse(r.Q("session"), out var sid) ? sid : null),
             "/api/records" => WebData.Records(store, r.Q("track"), r.Q("car"), r.Q("all") == "1"),
-            "/api/comparelist" => WebData.CompareList(store, r.Q("track"), r.Q("car")),
+            "/api/comparelist" => WebData.CompareList(store, r.Q("track"), r.Q("car"), r.Q("other") == "1"),
+            "/api/week" => WebData.Week(store, int.TryParse(r.Q("back"), out var back) ? Math.Clamp(back, 0, 520) : 0),
+            "/api/csv" => DashJson.S(new { name = CsvName(r.Q("tn"), r.Q("cn")), csv = WebData.Csv(store, r.Q("track"), r.Q("car"), r.Q("tn"), r.Q("cn")) }),
             "/api/compare" => WebData.Compare(store, Id("a"), Id("b")),
             "/api/overall" => WebData.Overall(store, r.Q("track"), r.Q("car")),
             "/api/day" => WebData.Day(store, r.Q("track"), r.Q("car"), r.Q("date")),
@@ -171,6 +173,27 @@ public sealed class WebApi(AppServices svc, MainWindow win)
             case "copy":
                 try { Clipboard.SetText(b.GetProperty("text").GetString() ?? ""); } catch (Exception) { }
                 return null;
+            case "setTarget":
+            {
+                // 목표 랩타임: "2:03.500", "123.5" 같은 글. 비우면 지운다.
+                string text = b.GetProperty("value").GetString()?.Trim() ?? "";
+                int? ms = null;
+                if (text.Length > 0)
+                {
+                    if (Format.ParseLap(text) is not int v || v < 10000 || v > 3600000) return "랩타임은 2:03.500처럼 적어 주세요.";
+                    ms = v;
+                }
+                svc.Store.SetTarget(b.GetProperty("track").GetString() ?? "", b.GetProperty("car").GetString() ?? "", ms);
+                svc.Web.NotifyChanged();
+                return null;
+            }
+            case "setNote":
+                svc.Store.SetNote(b.GetProperty("id").GetInt64(), b.GetProperty("note").GetString());
+                svc.Web.NotifyChanged();
+                return null;
+            case "exportCsv":
+                return ExportCsv(b.GetProperty("track").GetString() ?? "", b.GetProperty("car").GetString() ?? "",
+                    b.GetProperty("trackName").GetString() ?? "", b.GetProperty("carName").GetString() ?? "");
             case "deleteSession":
                 svc.Store.DeleteSession(b.GetProperty("id").GetInt64());
                 svc.Recorder.DataChanged();
@@ -225,6 +248,22 @@ public sealed class WebApi(AppServices svc, MainWindow win)
         }
         try { svc.ChangeDbPath(path, move); }
         catch (Exception ex) { return $"기록 파일을 바꾸지 못했습니다. {ex.Message}"; }
+        return null;
+    }
+
+    private static string CsvName(string trackName, string carName) =>
+        string.Concat($"랩기록_{trackName}_{carName}_{DateTime.Now:yyyyMMdd}.csv".Replace(' ', '_').Split(Path.GetInvalidFileNameChars()));
+
+    private string? ExportCsv(string track, string car, string trackName, string carName)
+    {
+        var dlg = new SaveFileDialog
+        {
+            Title = "CSV로 내보내기", Filter = "CSV 파일 (*.csv)|*.csv", FileName = CsvName(trackName, carName),
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+        };
+        if (dlg.ShowDialog(win) != true) return null;
+        try { File.WriteAllText(dlg.FileName, WebData.Csv(svc.Store, track, car, trackName, carName), new System.Text.UTF8Encoding(true)); }
+        catch (Exception ex) { return $"파일을 쓰지 못했습니다. {ex.Message}"; }
         return null;
     }
 

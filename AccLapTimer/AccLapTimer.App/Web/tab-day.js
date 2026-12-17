@@ -44,6 +44,11 @@ tabs.analysis = (() => {
       return;
     }
     const id = +b.dataset.sid;
+    if (b.dataset.act === 'note') {
+      const v = prompt('세션 메모 (세팅을 바꾼 것, 날씨·타이어 상태 등). 비우면 지웁니다.', notes[id] ?? '');
+      if (v != null && await act('setNote', { id, note: v.slice(0, 500) })) show2();
+      return;
+    }
     if (b.dataset.act === 'cmp') { tabs.compare.preselect({ id, track: picked.track, car: picked.car }); show('compare'); return; }
     if (!confirm(`${b.dataset.title} 세션과 랩 ${b.dataset.n}개를 지울까요?\n지운 기록은 되돌릴 수 없습니다.`)) return;
     await act('deleteSession', { id });
@@ -66,12 +71,13 @@ tabs.analysis = (() => {
   }
   // 다른 탭(전체 기록의 성장 기록 표)에서 날짜를 눌러 들어올 때
   function goDate(track, car, d) { choose({ track, car }); date = d; tabs.analysis.stale = true; show('analysis'); }
-  let req = 0;   // 날짜를 빨리 여러 번 바꾸면 늦게 온 옛 응답이 새 화면을 덮지 않게
+  let req = 0, notes = {};   // 날짜를 빨리 여러 번 바꾸면 늦게 온 옛 응답이 새 화면을 덮지 않게
   async function show2() {
     const my = ++req;
     const d = await api('day', { track: picked.track, car: picked.car, date });
     if (my !== req) return;
     const t = d.day, td = dayOf(t.date);
+    notes = d.notes || {};
     cur = t.date; runDays = d.dates.filter(x => x.laps > 0).map(x => x.date);
     $('#aDate', el).innerHTML = `${td.getFullYear()}년 ${td.getMonth() + 1}월 ${td.getDate()}일 <span class="wd">${WD[td.getDay()]}요일</span>`;
     $('#aNoToday', el).hidden = !d.noToday;
@@ -99,12 +105,14 @@ tabs.analysis = (() => {
       const f = g.laps[0], clean = g.laps.filter(l => l.clean), best = clean.length ? Math.min(...clean.map(l => l.ms)) : null;
       const title = `${hm(f.at)} ${f.session}`;
       const btns = g.id == null ? '' : `<div class="btns"><button class="btn sm" data-act="cmp" data-sid="${g.id}">이 세션 랩 비교</button>` +
-        (PC ? `<button class="btn sm danger" data-act="del" data-sid="${g.id}" data-n="${g.laps.length}" data-title="${esc(title)}">세션 삭제</button>` : '') + '</div>';
+        (PC ? `<button class="btn sm" data-act="note" data-sid="${g.id}">${notes[g.id] ? '메모 고치기' : '메모'}</button><button class="btn sm danger" data-act="del" data-sid="${g.id}" data-n="${g.laps.length}" data-title="${esc(title)}">세션 삭제</button>` : '') + '</div>';
       const key = `${t.date}|${g.id ?? k}`, open = openSess.has(key) || groups.length === 1;
-      return `<div class="sess${open ? ' open' : ''}" data-key="${key}"><div class="sess-head"><div><i class="sess-arrow">▸</i><b>${esc(title)}</b> <span class="muted">· 랩 ${g.laps.length} · 유효 ${clean.length}${best != null ? ` · 최고 <span class="mono purple">${lap(best)}</span>` : ''}</span></div>${btns}</div><div class="sess-tbl" data-k="${k}"></div></div>`;
+      return `<div class="sess${open ? ' open' : ''}" data-key="${key}"><div class="sess-head"><div><i class="sess-arrow">▸</i><b>${esc(title)}</b> <span class="muted">· 랩 ${g.laps.length} · 유효 ${clean.length}${best != null ? ` · 최고 <span class="mono purple">${lap(best)}</span>` : ''}</span></div>${btns}</div>${g.id != null && notes[g.id] ? `<div class="sess-note">${esc(notes[g.id])}</div>` : ''}<div class="sess-tbl" data-k="${k}"></div></div>`;
     }).join('');
     groups.forEach((g, k) => putTable($(`.sess-tbl[data-k="${k}"]`, box), [{ t: '시각' }, ...LAP_COLS],
       g.laps.map(l => ({ cells: [{ v: l.at.slice(11), cls: 'muted' }, ...lapCells(l, t.best, bs)] }))));
+    // 지도를 먼저 채운다: 코너 이름(namesOf)을 지도 데이터로 붙이므로
+    offFill(el, 'aOff', off, d.offtrack, (o, pts) => !o ? '' : pts.length ? `이날 랩이 무효가 된 위치 ${pts.length}번` : '이날 기록된 트랙 이탈이 없습니다.');
     potFill(el, 'aPot', d.potential, '이날 주행 기록이 있는 유효 랩이 없습니다.', off);
     // 코너별 꾸준함: 흔들림(±)이 큰 코너부터
     const rows = [...(d.spread || [])].sort((x, y) => y.sd - x.sd), worst = rows.slice(0, 3).map(r => r.n);
@@ -113,14 +121,13 @@ tabs.analysis = (() => {
       : '이날 주행 기록이 있는 유효 랩이 3개 이상이어야 볼 수 있습니다.';
     putTable($('#aSpread', el), [{ t: '코너' }, { t: '흔들림 (±)', r: 1 }, { t: '평균 − 최고', r: 1 }, { t: '브레이크 시점 흔들림', r: 1 }, { t: '최저 속도 흔들림', r: 1 }],
       rows.map(r => ({ n: r.n, cells: [
-        { v: `${r.n}번 코너 · ${r.left ? '좌' : '우'}`, cls: worst.includes(r.n) ? 'b' : 'muted' },
+        { v: `${cornerLabel(r.n, namesOf(off.d))} · ${r.left ? '좌' : '우'}`, cls: worst.includes(r.n) ? 'b' : 'muted' },
         { v: `±${(r.sd / 1000).toFixed(3)}`, cls: 'mono ' + (worst.includes(r.n) ? 'b orange' : '') },
         { v: `${((r.mean - r.best) / 1000).toFixed(3)}`, cls: 'mono' },
         { v: r.brakeSd == null ? '—' : `±${Math.round(r.brakeSd)} m`, cls: 'mono' },
         { v: `±${r.minSd.toFixed(1)} km/h`, cls: 'mono' },
       ] })), row => goCorner(off, row.n));
     $('#aSpread', el).hidden = !rows.length;
-    offFill(el, 'aOff', off, d.offtrack, (o, pts) => !o ? '' : pts.length ? `이날 랩이 무효가 된 위치 ${pts.length}번` : '이날 기록된 트랙 이탈이 없습니다.');
   }
   return { el, load, goDate, combo: true };
 })();

@@ -36,6 +36,20 @@ public static class Format
         return $"{day} {time}";
     }
 
+    /// <summary>"2:03.500" · "1:02:03.5" · "123.456" → ms.</summary>
+    public static int? ParseLap(string s)
+    {
+        var parts = s.Replace(',', '.').Split(':');
+        if (parts.Length > 3 || !double.TryParse(parts[^1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double sec) || sec < 0) return null;
+        double total = sec;
+        for (int i = parts.Length - 2, mul = 60; i >= 0; i--, mul *= 60)
+        {
+            if (!int.TryParse(parts[i], out int v) || v < 0) return null;
+            total += v * mul;
+        }
+        return (int)Math.Round(total * 1000);
+    }
+
     /// <summary>차이 표시: +0.079 / −0.214.</summary>
     public static string Delta(double ms) => (ms < 0 ? "−" : "+") + (Math.Abs(ms) / 1000).ToString("0.000");
 

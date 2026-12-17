@@ -171,6 +171,41 @@ function carName(id) {
   for (const k in CARS) { const v = carVers(k).find(a => a[0] === id); if (v) return CARS[k].ko + (v[1] ? ` · ${v[1]}` : ''); }
   return id;
 }
+/**
+ * 앱이 주행 기록에서 찾은 코너(번호 n · 한 바퀴 중 위치 f · 좌우)에 도감의 코너 이름을 붙인다.
+ * 위치가 가깝고(한 바퀴의 2.5% 안) 방향이 같은 도감 코너를 가까운 것부터 하나씩 짝짓는다.
+ * 도감에서 이름 없이 번호로만 부르는 코너는 이름을 붙이지 않는다. 돌려주는 값: Map(n → 이름).
+ */
+function cornerNames(track, list) {
+  const t = typeof WIKI !== 'undefined' && WIKI[track], out = new Map();
+  if (!t || !list?.length) return out;
+  const pairs = [];
+  for (const c of list) for (const k of t.corners) {
+    if (k.left !== c.left) continue;
+    const g = Math.abs(k.apex / 1000 - c.f), d = Math.min(g, 1 - g);
+    if (d <= 0.025) pairs.push({ c, k, d });
+  }
+  const usedC = new Set(), usedK = new Set();
+  for (const p of pairs.sort((a, b) => a.d - b.d)) {
+    if (usedC.has(p.c.n) || usedK.has(p.k.n)) continue;
+    usedC.add(p.c.n); usedK.add(p.k.n);
+    if (!/^\d+번 코너$/.test(p.k.name)) out.set(p.c.n, p.k.name);
+  }
+  return out;
+}
+/** 지도 데이터(코너 + 주행 기록 점)로 코너 이름표: 같은 데이터는 한 번만 계산한다. */
+const _cnCache = new WeakMap();
+function namesOf(d) {
+  if (!d?.corners) return new Map();
+  if (!_cnCache.has(d)) {
+    const N = d.ta?.x?.length || 1000;
+    _cnCache.set(d, cornerNames(d.circuit?.id, d.corners.map(k => ({ n: k.n, f: k.apex / N, left: k.left }))));
+  }
+  return _cnCache.get(d);
+}
+/** "3번 코너" 또는 이름이 있으면 "3번 코너 (쿠르바 그란데)". names = Map(n → 이름). */
+const cornerLabel = (n, names) => names?.get(n) ? `${n}번 코너 (${names.get(n)})` : `${n}번 코너`;
+
 function comboItems() { return (combos?.list || []).map((c, i) => ({ value: i, text: `${trackKo(c.track, c.label.split(' · ')[0])} · ${carName(c.car)}` })); }
 function findCombo(track, car) { return (combos?.list || []).findIndex(c => c.track === track && c.car === car); }
 

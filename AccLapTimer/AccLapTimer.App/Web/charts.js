@@ -80,7 +80,7 @@ class TrackMap {
     if (km > 0.5) facts.push(`${km.toFixed(2)} km`);
     if (d.corners.length) facts.push(`코너 ${d.corners.length}개`);
     let [fn, fo, ff] = this.headerFonts();
-    const lines = { name: d.circuit.name, official: d.circuit.official, facts: facts.join('  ·  ') };
+    const lines = { name: trackKo(d.circuit.id, d.circuit.name), official: d.circuit.official, facts: facts.join('  ·  ') };
     const room = this.btnRect(0)[0] - 10;   // 긴 정식 이름이 확대 버튼 밑으로 들어가지 않게
     while (fo > 8 && measure(c, lines.official, fo) > room) fo -= 0.5;
     const w = Math.max(measure(c, lines.name, fn, true), measure(c, lines.official, fo), measure(c, lines.facts, ff));
@@ -261,7 +261,7 @@ class TrackMap {
     if (e > s) { c.strokeStyle = C.ink; c.lineWidth = 14; c.lineCap = 'round'; c.lineJoin = 'round'; this.poly(c, s, e); c.stroke(); }
     const a = this.pts[k.apex];
     c.strokeStyle = C.ink; c.lineWidth = 3; c.beginPath(); c.arc(a[0], a[1], 26, 0, Math.PI * 2); c.stroke();
-    const label = `${k.n}번 코너`, tw = measure(c, label, 14, true), th = 19;
+    const label = cornerLabel(k.n, namesOf(this.d)), tw = measure(c, label, 14, true), th = 19;
     let bx = a[0] - tw / 2 - 8, by = a[1] - 26 - th - 12;
     if (by < 0) by = a[1] + 32;
     roundRect(c, bx, by, tw + 16, th + 6, 4, C.ink);
@@ -280,7 +280,7 @@ class TrackMap {
     c.fillStyle = C.ink; c.strokeStyle = C.panel; c.lineWidth = 2; c.beginPath(); c.arc(p[0], p[1], 5, 0, Math.PI * 2); c.fill(); c.stroke();
     const corner = this.cornerAt(i);
     tipBox(c, [
-      { s: corner ? `${corner.n}번 코너 · 구간 ${k + 1} / ${d.dom.mini}` : `구간 ${k + 1} / ${d.dom.mini} · 진행 ${Math.round(i * 100 / this.pts.length)}%`, size: 12, color: C.muted },
+      { s: corner ? `${cornerLabel(corner.n, namesOf(d))} · 구간 ${k + 1} / ${d.dom.mini}` : `구간 ${k + 1} / ${d.dom.mini} · 진행 ${Math.round(i * 100 / this.pts.length)}%`, size: 12, color: C.muted },
       { s: `랩 A  ${String(Math.round(d.ta.speed[i])).padStart(5)} km/h`, size: 13, color: C.blue, mono: true },
       { s: `랩 B  ${String(Math.round(d.tb.speed[i])).padStart(5)} km/h`, size: 13, color: C.orange, mono: true },
       { s: Math.abs(dd) < 0.5 ? '이 구간 차이 없음' : `이 구간 ${dd < 0 ? '랩 A' : '랩 B'}가 ${(Math.abs(dd) / 1000).toFixed(3)}초 빠름`, size: 12, color: C.ink },
@@ -448,7 +448,7 @@ class TelemetryChart {
     const lastL = this.lane(LANES.length - 1);
     c.strokeStyle = C.muted; c.lineWidth = 1; c.beginPath(); c.moveTo(x, this.plot.t); c.lineTo(x, lastL.b); c.stroke();
     const corner = this.d.corners.find(k => i >= k.start - 5 && i <= k.end + 5);
-    const where = (this.d.lengthM > 0 ? `${Math.round(this.d.lengthM * i / (n - 1))} m` : `${Math.round(i * 100 / n)}%`) + (corner ? ` · ${corner.n}번 코너` : '');
+    const where = (this.d.lengthM > 0 ? `${Math.round(this.d.lengthM * i / (n - 1))} m` : `${Math.round(i * 100 / n)}%`) + (corner ? ` · ${cornerLabel(corner.n, namesOf(this.d))}` : '');
     const dd = this.dd(i), since = this.full ? '여기까지' : '구간 시작부터';
     const foot = Math.abs(dd) < 1 ? `${since} 차이 없음` : `${since} ${dd < 0 ? '랩 A' : '랩 B'}가 ${(Math.abs(dd) / 1000).toFixed(3)}초 앞섬`;
     const right = [0, 92, 150, 216], rowH = 19;
@@ -659,7 +659,7 @@ class OffMap extends TrackMap {
     c.fillStyle = C.ink; c.strokeStyle = C.panel; c.lineWidth = 2; c.beginPath(); c.arc(p[0], p[1], 5, 0, Math.PI * 2); c.fill(); c.stroke();
     const cnt = corner ? this.d.points.filter(q => q.n === corner.n).length : 0;
     tipBox(c, [
-      { s: corner ? `${corner.n}번 코너 · ${corner.left ? '좌' : '우'}` : `진행 ${Math.round(i * 100 / this.pts.length)}%`, size: 12, color: C.muted },
+      { s: corner ? `${cornerLabel(corner.n, namesOf(this.d))} · ${corner.left ? '좌' : '우'}` : `진행 ${Math.round(i * 100 / this.pts.length)}%`, size: 12, color: C.muted },
       { s: `속도 ${Math.round(this.d.ta.speed[i])} km/h (가장 빠른 랩)`, size: 13, color: C.ink, mono: true },
       ...(corner ? [{ s: cnt ? `이 코너 트랙 이탈 ${cnt}번` : '이 코너 트랙 이탈 없음', size: 12, color: cnt ? '#EF4444' : C.dim }] : []),
     ], p[0], p[1], w, h);
@@ -690,7 +690,7 @@ function potFill(el, id, p, empty, map) {
     <div class="card"><div class="label">이론 최고 (미니 섹터 25개 합)</div><div class="tile-v">${lap(p.ideal)}</div><div class="sub">유효 랩 ${p.laps}개</div></div>`;
   putTable($(`#${id}Tbl`, el), [{ t: '코너' }, { t: '가장 빠른 랩에서', r: 1 }, { t: '그 코너 최고', r: 1 }, { t: '줄일 수 있는 시간', r: 1 }, { t: '최고를 낸 랩' }],
     [...p.items].sort((x, y) => x.n - y.n).map(g => ({ n: g.n, cells: [
-      { v: `${g.n}번 코너 · ${g.left ? '좌' : '우'}`, cls: 'muted' }, { v: (g.mine / 1000).toFixed(3), cls: 'mono' }, { v: (g.top / 1000).toFixed(3), cls: 'mono' },
+      { v: `${cornerLabel(g.n, namesOf(map.d))} · ${g.left ? '좌' : '우'}`, cls: 'muted' }, { v: (g.mine / 1000).toFixed(3), cls: 'mono' }, { v: (g.top / 1000).toFixed(3), cls: 'mono' },
       g.gain >= 5 ? { v: `−${(g.gain / 1000).toFixed(3)}`, cls: 'mono b green' } : { v: '—', cls: 'muted' },
       { v: g.gain < 5 ? '가장 빠른 랩' : g.from ? `${g.from.when} · 랩 ${g.from.lap}` : '—', cls: 'muted' }] })), row => goCorner(map, row.n));
 }
@@ -708,7 +708,7 @@ function offFill(el, id, map, o, note) {
   for (const q of pts) count.set(q.n ?? null, (count.get(q.n ?? null) || 0) + 1);
   const list = [...count].sort((a, b) => b[1] - a[1]);
   putTable($(`#${id}Tbl`, el), [{ t: '위치' }, { t: '횟수', r: 1 }],
-    list.map(([k, v]) => ({ n: k, cells: [{ v: k == null ? '직선 · 기타' : `${k}번 코너` }, { v: String(v), cls: 'mono b' }] })),
+    list.map(([k, v]) => ({ n: k, cells: [{ v: k == null ? '직선 · 기타' : cornerLabel(k, namesOf(o)) }, { v: String(v), cls: 'mono b' }] })),
     row => { if (row.n != null) goCorner(map, row.n); });
   $(`#${id}Tbl`, el).hidden = !list.length;
 }

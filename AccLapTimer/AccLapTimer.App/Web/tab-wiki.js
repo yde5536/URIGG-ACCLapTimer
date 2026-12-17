@@ -28,6 +28,7 @@ tabs.wiki = (() => {
     <div id="wList">
       <div class="seg wkind" id="wKind"><button data-k="track">서킷</button><button data-k="car">차량</button></div>
       <div class="seg wkind" id="wCls"><button data-c="GT3">GT3</button><button data-c="GT4">GT4</button><button data-c="GT2">GT2</button><button data-c="컵카">컵카</button></div>
+      <div class="filters wfind"><input type="text" id="wQ" placeholder="이름으로 찾기" autocomplete="off"><label class="check"><input type="checkbox" id="wNew"> <span id="wNewText"></span></label></div>
       <div class="adate" id="wHead"></div>
       <div class="wtext wclass" id="wClass"></div>
       <div class="wcards" id="wCards"></div>
@@ -85,23 +86,34 @@ tabs.wiki = (() => {
   function list() {
     $('#wList', el).hidden = false; $('#wDoc', el).hidden = $('#wCar', el).hidden = true; id = car = null;
     $$('#wKind button', el).forEach(b => b.classList.toggle('on', b.dataset.k === kind));
-    $('#wCls', el).hidden = kind !== 'car'; $$('#wCls button', el).forEach(b => b.classList.toggle('on', b.dataset.c === cls));
-    $('#wHead', el).textContent = kind === 'car' ? '차량 도감' : '서킷 도감';
-    $('#wClass', el).innerHTML = kind === 'car' ? paras([CLS[cls]]) : '';
+    // 찾는 말이 있으면 클래스와 상관없이 모든 차에서 찾는다
+    const q = norm($('#wQ', el).value), onlyNew = $('#wNew', el).checked;
+    $('#wCls', el).hidden = kind !== 'car' || !!q; $$('#wCls button', el).forEach(b => b.classList.toggle('on', b.dataset.c === cls));
+    $('#wNewText', el).textContent = kind === 'car' ? '아직 안 타 본 차만' : '아직 안 달려 본 서킷만';
+    $('#wClass', el).innerHTML = kind === 'car' && !q ? paras([CLS[cls]]) : '';
+    let cards;
     if (kind === 'car') {
-      $('#wCards', el).innerHTML = Object.entries(CARS).filter(([, v]) => v.cls === cls).sort((a, b) => a[1].ko.localeCompare(b[1].ko, 'ko')).map(([k, v]) => {
-        const run = combos.list.some(c => vers(k).some(a => a[0] === c.car));
-        return `<button class="card wcard" data-id="${k}"><img src="car-${k}.jpg?k=${encodeURIComponent(KEY)}" alt="" loading="lazy"><b>${esc(v.ko)}</b><span>${esc(v.country)} · ${esc(v.short)}</span>
-          <small class="${run ? 'green' : 'dim'}">${run ? '타 본 차' : '아직 안 타 봄'}</small></button>`;
-      }).join('');
-      return;
+      const all = Object.entries(CARS).map(([k, v]) => ({ k, v, run: combos.list.some(c => vers(k).some(a => a[0] === c.car)) }));
+      const pool = q ? all.filter(x => hit(q, x.v.ko, x.v.official, x.v.short, x.v.country, x.v.cls, ...vers(x.k).map(a => a[0]))) : all.filter(x => x.v.cls === cls);
+      cards = pool.filter(x => !onlyNew || !x.run).sort((a, b) => a.v.ko.localeCompare(b.v.ko, 'ko')).map(({ k, v, run }) =>
+        `<button class="card wcard" data-id="${k}"><img src="car-${k}.jpg?k=${encodeURIComponent(KEY)}" alt="" loading="lazy"><b>${esc(v.ko)}</b><span>${q ? `${esc(v.cls)} · ` : ''}${esc(v.country)} · ${esc(v.short)}</span>
+          <small class="${run ? 'green' : 'dim'}">${run ? '타 본 차' : '아직 안 타 봄'}</small></button>`);
+      $('#wHead', el).innerHTML = `차량 도감 <span class="wd">${q ? '찾은 차 중' : esc(cls)} 타 본 차 ${pool.filter(x => x.run).length} / ${pool.length}</span>`;
+    } else {
+      const all = Object.values(WIKI).map(t => ({ t, run: combos.list.some(c => c.track === t.id) }));
+      cards = all.filter(x => (!q || hit(q, x.t.ko, x.t.name, x.t.official, x.t.country, x.t.id)) && (!onlyNew || !x.run))
+        .sort((a, b) => a.t.ko.localeCompare(b.t.ko, 'ko')).map(({ t, run }) =>
+          `<button class="card wcard" data-id="${t.id}">${shape(t)}<b>${esc(t.ko)}</b><span>${esc(t.country)} · ${t.km.toFixed(2)} km · 코너 ${t.corners.length}개</span>
+          <small class="${run ? 'green' : 'dim'}">${run ? '달린 서킷' : '아직 안 달림'}</small></button>`);
+      $('#wHead', el).innerHTML = `서킷 도감 <span class="wd">달려 본 서킷 ${all.filter(x => x.run).length} / ${all.length}</span>`;
     }
-    $('#wCards', el).innerHTML = Object.values(WIKI).sort((a, b) => a.ko.localeCompare(b.ko, 'ko')).map(t => {
-      const run = combos.list.some(c => c.track === t.id);
-      return `<button class="card wcard" data-id="${t.id}">${shape(t)}<b>${esc(t.ko)}</b><span>${esc(t.country)} · ${t.km.toFixed(2)} km · 코너 ${t.corners.length}개</span>
-        <small class="${run ? 'green' : 'dim'}">${run ? '달린 서킷' : '아직 안 달림'}</small></button>`;
-    }).join('');
+    $('#wCards', el).innerHTML = cards.length ? cards.join('')
+      : `<div class="empty">${onlyNew && !q ? (kind === 'car' ? '이 클래스의 차는 모두 타 봤습니다.' : '모든 서킷을 달려 봤습니다.') : '찾는 이름이 없습니다.'}</div>`;
   }
+  const norm = s => s.toLowerCase().replace(/[\s\-·_.()]/g, '');
+  const hit = (q, ...xs) => xs.some(x => x && norm(String(x)).includes(q));
+  $('#wQ', el).oninput = () => list();
+  $('#wNew', el).onchange = () => list();
   function pick(n, move) {
     const t = WIKI[id], k = t.corners.find(c => c.n === n); if (!k) return;
     sel = n;
@@ -143,8 +155,11 @@ tabs.wiki = (() => {
     const rows = await Promise.all(cs.map(async c => ({ c, r: await api('records', { track: c.track, car: c.car, all: 0 }) })));
     if (id !== track) return;
     putTable(box, [{ t: '차량' }, { t: '개인 최고', r: 1 }, { t: '유효 랩', r: 1 }], rows.sort((a, b) => (a.r.bestClean ?? 1e9) - (b.r.bestClean ?? 1e9))
-      .map(({ c, r }) => ({ cells: [{ v: carName(c.car) }, { v: lap(r.bestClean), cls: 'mono purple b' }, { v: String(r.stats.clean), cls: 'mono' }] })));
+      .map(({ c, r }) => ({ c, cells: [{ v: carName(c.car) }, { v: lap(r.bestClean), cls: 'mono purple b' }, { v: String(r.stats.clean), cls: 'mono' }] })), goRecords);
+    box.insertAdjacentHTML('beforeend', '<div class="note">행을 누르면 전체 기록 탭에서 그 차량의 기록을 봅니다.</div>');
   }
+  /** 내 기록 행: 그 서킷·차량의 전체 기록 탭으로. */
+  function goRecords(row) { choose(row.c); tabs.records.stale = true; show('records'); }
   function openCar(k) {
     const v = CARS[k], p = v.photo; car = k;
     $('#wList', el).hidden = true; $('#wCar', el).hidden = false; main.scrollTop = 0;
@@ -164,7 +179,8 @@ tabs.wiki = (() => {
     const rows = await Promise.all(cs.map(async c => ({ c, r: await api('records', { track: c.track, car: c.car, all: 0 }) })));
     if (car !== k) return;
     putTable(box, [{ t: '서킷' }, ...(vs.length > 1 ? [{ t: '세대' }] : []), { t: '개인 최고', r: 1 }, { t: '유효 랩', r: 1 }], rows.sort((a, b) => b.r.stats.clean - a.r.stats.clean)
-      .map(({ c, r }) => ({ cells: [{ v: WIKI[c.track]?.ko ?? c.track }, ...(vs.length > 1 ? [{ v: vs.find(a => a[0] === c.car)[1] }] : []), { v: lap(r.bestClean), cls: 'mono purple b' }, { v: String(r.stats.clean), cls: 'mono' }] })));
+      .map(({ c, r }) => ({ c, cells: [{ v: WIKI[c.track]?.ko ?? c.track }, ...(vs.length > 1 ? [{ v: vs.find(a => a[0] === c.car)[1] }] : []), { v: lap(r.bestClean), cls: 'mono purple b' }, { v: String(r.stats.clean), cls: 'mono' }] })), goRecords);
+    box.insertAdjacentHTML('beforeend', '<div class="note">행을 누르면 전체 기록 탭에서 그 서킷의 기록을 봅니다.</div>');
   }
   async function load() { await loadCombos(); if (id) mine(id); else if (car) mineCar(car); else list(); }
   return { el, load };

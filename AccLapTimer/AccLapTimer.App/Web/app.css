@@ -214,7 +214,7 @@ canvas { display: block; width: 100%; touch-action: pan-y; }
 
 /* ---- 방금 랩 · 비교 요약 (코너 · 시간 · 까닭 한 줄) ---- */
 .fb-sum { font-size: 14px; }
-.fb-item { display: grid; grid-template-columns: 120px 90px 1fr; gap: 12px; align-items: baseline; padding: 10px 4px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.fb-item { display: grid; grid-template-columns: 200px 90px 1fr; gap: 12px; align-items: baseline; padding: 10px 4px; border-bottom: 1px solid var(--line); font-size: 14px; }
 .fb-item:last-of-type { border-bottom: 0; }
 .fb-item.click { cursor: pointer; border-radius: 6px; }
 .fb-item.click:hover { background: #1A1E23; }
@@ -291,3 +291,13 @@ canvas { display: block; width: 100%; touch-action: pan-y; }
 .wsec summary { font-size: 16px; font-weight: 600; cursor: pointer; }
 @media (max-width: 900px) { .wtop { grid-template-columns: 1fr; } }
 @media (max-width: 600px) { .wtext p, .wcorner p { word-break: normal; } }   /* 좁은 화면에서 양끝맞춤 때문에 낱말 사이가 벌어지지 않게 */
+.filters .sp { flex: 1; }
+.sess-note { margin: 0 0 8px 20px; padding-left: 10px; border-left: 2px solid var(--line); font-size: 13px; color: var(--muted); white-space: pre-wrap; word-break: keep-all; }
+.wfind input[type=text] { width: 220px; max-width: 100%; }
+.wkdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; margin: 18px 0 6px; }
+.wkday { text-align: center; font-size: 12px; color: var(--muted); }
+.wkday b { display: block; margin-top: 6px; color: var(--ink); font-weight: 600; }
+.wkday.future b, .wkday.future span { color: var(--dim); }
+.wkbar { height: 64px; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1px solid var(--line); }
+.wkbar i { display: block; width: min(28px, 70%); background: var(--blue); border-radius: 4px 4px 0 0; }
+.wfind { margin: 14px 0 10px; }

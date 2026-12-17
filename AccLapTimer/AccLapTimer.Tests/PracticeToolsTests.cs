@@ -1,0 +1,106 @@
+using System.Text.Json;
+using AccLapTimer.Core;
+using Microsoft.Data.Sqlite;
+using Xunit;
+
+namespace AccLapTimer.Tests;
+
+/// <summary>목표 랩타임 · 세션 메모 · 한 주 요약 · CSV 내보내기.</summary>
+public class PracticeToolsTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "acc-tools-tests-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        SqliteConnection.ClearAllPools();
+        try { Directory.Delete(_dir, true); } catch (IOException) { }
+    }
+
+    private static LapRecord L(DateTime at, string car, int n, int ms, bool valid = true, bool pit = false) =>
+        new(at, "monza", car, "PRACTICE", "p", n, ms, [ms / 3, ms / 3, ms - 2 * (ms / 3)], valid, pit, null, 1);
+
+    [Theory]
+    [InlineData("2:03.500", 123500)]
+    [InlineData("123.5", 123500)]
+    [InlineData("1:02:03.25", 3723250)]
+    [InlineData("2:03,5", 123500)]
+    [InlineData("abc", null)]
+    [InlineData("2:-3", null)]
+    public void ParseLap_ReadsCommonForms(string text, int? ms) => Assert.Equal(ms, Format.ParseLap(text));
+
+    [Fact]
+    public void TargetsAndNotes_AreKeptAndDeletedWithTheSession()
+    {
+        var store = new LapStore(Path.Combine(_dir, "a.db"));
+        Assert.Null(store.Target("monza", "car"));
+        store.SetTarget("monza", "car", 107500);
+        Assert.Equal(107500, store.Target("monza", "car"));
+        store.SetTarget("monza", "car", null);
+        Assert.Null(store.Target("monza", "car"));
+
+        long sid = store.CreateSession(DateTime.Now, "monza", "car", "PRACTICE");
+        store.InsertLap(L(DateTime.Now, "car", 1, 108000), sid, false);
+        store.SetNote(sid, "  브레이크 밸런스 56%  ");
+        Assert.Equal("브레이크 밸런스 56%", store.Notes([sid])[sid]);
+        using (var day = JsonDocument.Parse(WebData.Day(store, "monza", "car")))
+            Assert.Equal("브레이크 밸런스 56%", day.RootElement.GetProperty("notes").GetProperty(sid.ToString()).GetString());
+        store.SetNote(sid, " ");
+        Assert.Empty(store.Notes([sid]));
+        store.SetNote(sid, "메모");
+        store.DeleteSession(sid);
+        Assert.Empty(store.Notes([sid]));
+    }
+
+    [Fact]
+    public void Week_CountsLapsAndPersonalBestsFromMonday()
+    {
+        var store = new LapStore(Path.Combine(_dir, "w.db"));
+        var wed = new DateTime(2026, 12, 16);                     // 수요일 → 그 주는 14일(월)~20일(일)
+        long s0 = store.CreateSession(wed.AddDays(-9), "monza", "car", "PRACTICE");
+        store.InsertLap(L(wed.AddDays(-9).AddHours(20), "car", 1, 110000), s0, false);   // 지난주: 1:50.000
+        long s1 = store.CreateSession(wed.AddDays(-2), "monza", "car", "PRACTICE");
+        store.InsertLap(L(wed.AddDays(-2).AddHours(20), "car", 1, 111000), s1, false);   // 월: 느림
+        store.InsertLap(L(wed.AddDays(-2).AddHours(20.1), "car", 2, 109000), s1, false); // 월: 개인 최고 1
+        store.InsertLap(L(wed.AddDays(-2).AddHours(20.2), "car", 3, 108000, valid: false), s1, false);   // 무효는 빼고
+        store.InsertLap(L(wed.AddHours(20), "car", 4, 108500), s1, false);              // 수: 개인 최고 2
+        store.InsertLap(L(wed.AddHours(20.1), "car", 5, 130000, pit: true), s1, false);  // 피트 랩은 랩 수에서 빼고
+        long s2 = store.CreateSession(wed, "monza", "other", "PRACTICE");
+        store.InsertLap(L(wed.AddHours(21), "other", 1, 112000), s2, false);              // 처음 달린 차
+
+        using var doc = JsonDocument.Parse(WebData.Week(store, 0, wed));
+        var r = doc.RootElement;
+        Assert.Equal("2026-12-14", r.GetProperty("from").GetString());
+        Assert.Equal("2026-12-20", r.GetProperty("to").GetString());
+        Assert.Equal(5, r.GetProperty("sum").GetProperty("laps").GetInt32());
+        Assert.Equal(4, r.GetProperty("sum").GetProperty("clean").GetInt32());
+        Assert.Equal(2, r.GetProperty("sum").GetProperty("days").GetInt32());
+        Assert.Equal(1, r.GetProperty("prev").GetProperty("laps").GetInt32());
+        Assert.Equal(2, r.GetProperty("pbs").GetInt32());
+        var c = r.GetProperty("combos")[0];
+        Assert.Equal("car", c.GetProperty("car").GetString());
+        Assert.Equal(108500, c.GetProperty("best").GetInt32());
+        Assert.Equal(110000, c.GetProperty("before").GetInt32());
+        Assert.True(r.GetProperty("combos")[1].GetProperty("first").GetBoolean());
+        Assert.True(r.GetProperty("older").GetBoolean());
+
+        using var last = JsonDocument.Parse(WebData.Week(store, 1, wed));
+        Assert.Equal("2026-12-07", last.RootElement.GetProperty("from").GetString());
+        Assert.Equal(1, last.RootElement.GetProperty("sum").GetProperty("laps").GetInt32());
+        Assert.False(last.RootElement.GetProperty("older").GetBoolean());
+    }
+
+    [Fact]
+    public void Csv_HasHeaderAndOneLinePerLap()
+    {
+        var store = new LapStore(Path.Combine(_dir, "c.db"));
+        long sid = store.CreateSession(DateTime.Now, "monza", "car", "PRACTICE");
+        store.InsertLap(L(new DateTime(2026, 12, 16, 20, 0, 5), "car", 1, 123456), sid, false);
+        store.InsertLap(L(new DateTime(2026, 12, 16, 20, 2, 9), "car", 2, 125000, valid: false), sid, false);
+        store.SetNote(sid, "세팅, \"공격적\"");
+        var lines = WebData.Csv(store, "monza", "car", "몬차", "페라리").Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(3, lines.Length);
+        Assert.StartsWith("날짜,시각,서킷,차량", lines[0]);
+        Assert.Equal("2026-12-16,20:00:05,몬차,페라리,연습,1,2:03.456,123.456,41.152,41.152,41.152,O,,유효,\"세팅, \"\"공격적\"\"\"", lines[1]);
+        Assert.Contains(",X,", lines[2]);
+    }
+}

@@ -55,6 +55,16 @@ public sealed class LapStore
             points INTEGER NOT NULL,
             data   BLOB    NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS targets (
+            track     TEXT    NOT NULL,
+            car_model TEXT    NOT NULL,
+            ms        INTEGER NOT NULL,
+            PRIMARY KEY (track, car_model)
+        );
+        CREATE TABLE IF NOT EXISTS session_notes (
+            session_id INTEGER PRIMARY KEY,
+            note       TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS lap_offtrack (
             lap_id INTEGER PRIMARY KEY,
             pos    REAL NOT NULL,
@@ -342,6 +352,66 @@ public sealed class LapStore
         return cmd.ExecuteScalar() != null;
     }
 
+    /// <summary>서킷·차량의 목표 랩타임 (ms). 정하지 않았으면 null.</summary>
+    public int? Target(string track, string car)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT ms FROM targets WHERE track=$t AND car_model=$c";
+        cmd.Parameters.AddWithValue("$t", track);
+        cmd.Parameters.AddWithValue("$c", car);
+        return cmd.ExecuteScalar() is long v ? (int)v : null;
+    }
+
+    /// <summary>목표 랩타임을 정한다. ms가 null이면 지운다.</summary>
+    public void SetTarget(string track, string car, int? ms)
+    {
+        using var c = Open();
+        if (ms is int v) Exec(c, "INSERT OR REPLACE INTO targets (track, car_model, ms) VALUES ($t,$c,$m)", ("$t", track), ("$c", car), ("$m", v));
+        else Exec(c, "DELETE FROM targets WHERE track=$t AND car_model=$c", ("$t", track), ("$c", car));
+    }
+
+    /// <summary>세션 메모 (세션 id → 메모).</summary>
+    public Dictionary<long, string> Notes(IEnumerable<long> sessionIds)
+    {
+        var ids = sessionIds.Distinct().ToList();
+        var map = new Dictionary<long, string>();
+        if (ids.Count == 0) return map;
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = $"SELECT session_id, note FROM session_notes WHERE session_id IN ({string.Join(",", ids)})";
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) map[r.GetInt64(0)] = r.GetString(1);
+        return map;
+    }
+
+    /// <summary>세션 메모를 쓴다. 빈 글이면 지운다.</summary>
+    public void SetNote(long sessionId, string? note)
+    {
+        using var c = Open();
+        note = note?.Trim();
+        if (string.IsNullOrEmpty(note)) Exec(c, "DELETE FROM session_notes WHERE session_id=$s", ("$s", sessionId));
+        else Exec(c, "INSERT OR REPLACE INTO session_notes (session_id, note) VALUES ($s,$n)", ("$s", sessionId), ("$n", note));
+    }
+
+    /// <summary>이 시각 뒤에 기록된 모든 랩 (오래된 것부터).</summary>
+    public List<LapRow> LapsSince(DateTime from) =>
+        QueryLaps("WHERE l.recorded_at >= $a ORDER BY l.recorded_at, l.id", ("$a", FormatTime(from)));
+
+    /// <summary>이 시각 전에 기록된 랩이 있는지.</summary>
+    public bool LapsBefore(DateTime t)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT 1 FROM laps WHERE recorded_at < $a LIMIT 1";
+        cmd.Parameters.AddWithValue("$a", FormatTime(t));
+        return cmd.ExecuteScalar() != null;
+    }
+
+    /// <summary>서킷에서 주행 기록이 있는 모든 차의 랩 (최근 순). 비교 탭에서 다른 차 랩과 비교할 때.</summary>
+    public List<LapRow> LapsWithTraceOnTrack(string track) =>
+        QueryLaps("WHERE l.track=$t AND EXISTS(SELECT 1 FROM lap_traces t WHERE t.lap_id=l.id) ORDER BY l.recorded_at DESC, l.id DESC", ("$t", track));
+
     /// <summary>세션과 그 랩·주행 기록을 모두 지운다.</summary>
     public void DeleteSession(long sessionId)
     {
@@ -352,6 +422,7 @@ public sealed class LapStore
         Exec(c, "DELETE FROM lap_offtrack WHERE lap_id IN (SELECT id FROM laps WHERE session_id=$s)", ("$s", sessionId));
         Exec(c, "DELETE FROM laps WHERE session_id=$s", ("$s", sessionId));
         Exec(c, "DELETE FROM sessions WHERE id=$s", ("$s", sessionId));
+        Exec(c, "DELETE FROM session_notes WHERE session_id=$s", ("$s", sessionId));
         tx.Commit();
     }
 
