@@ -17,7 +17,11 @@ tabs.records = (() => {
       </div>
       <div class="panel gap goal">
         <div class="head"><h2>목표 랩타임</h2>
-          ${PC ? '<div class="filters" style="margin:0"><input type="text" id="rGoalIn" placeholder="예: 2:02.500" style="width:120px"><button class="btn sm" id="rGoalSet">정하기</button><button class="btn sm" id="rGoalClr">지우기</button></div>' : ''}</div>
+          ${PC ? `<div class="filters goalin" style="margin:0">
+            <input type="number" id="rGoalM" min="0" max="59" placeholder="분" aria-label="분"><span>:</span>
+            <input type="number" id="rGoalS" min="0" max="59" placeholder="초" aria-label="초"><span>.</span>
+            <input type="text" id="rGoalF" inputmode="numeric" maxlength="3" placeholder="000" aria-label="1000분의 1초">
+            <button class="btn sm" id="rGoalSet">정하기</button><button class="btn sm" id="rGoalClr">지우기</button></div>` : ''}</div>
         <div id="rGoal"></div>
       </div>
       <div class="panel gap">
@@ -57,9 +61,17 @@ tabs.records = (() => {
   }
   $('#rLapsBtn', el).onclick = () => { lapsOpen = !lapsOpen; lapsButton(); };
   if (PC) {
-    const setGoal = async v => { if (picked && await act('setTarget', { track: picked.track, car: picked.car, value: v })) { $('#rGoalIn', el).value = ''; show2(); } };
-    $('#rGoalSet', el).onclick = () => setGoal($('#rGoalIn', el).value);
-    $('#rGoalIn', el).onkeydown = e => { if (e.key === 'Enter') setGoal($('#rGoalIn', el).value); };
+    // 목표 랩타임: 분 · 초 · 1000분의 1초를 따로 적는다 (소수점 자리는 "5"면 0.500초)
+    const gm = $('#rGoalM', el), gs = $('#rGoalS', el), gf = $('#rGoalF', el);
+    gf.oninput = () => { gf.value = gf.value.replace(/\D/g, '').slice(0, 3); };
+    const setGoal = async v => { if (picked && await act('setTarget', { track: picked.track, car: picked.car, value: v })) { goalFilled = null; show2(); } };
+    const submit = () => {
+      const m = gm.value === '' ? 0 : +gm.value, s = gs.value === '' ? NaN : +gs.value, f = (gf.value || '0').padEnd(3, '0');
+      if (!Number.isInteger(m) || m < 0 || !Number.isInteger(s) || s < 0 || s > 59) { toast('초는 0~59 사이로 적어 주세요.'); return; }
+      setGoal(`${m}:${String(s).padStart(2, '0')}.${f}`);
+    };
+    $('#rGoalSet', el).onclick = submit;
+    for (const i of [gm, gs, gf]) i.onkeydown = e => { if (e.key === 'Enter') submit(); };
     $('#rGoalClr', el).onclick = () => setGoal('');
   }
   // CSV: PC 창은 저장 창을 띄우고, 다른 기기는 브라우저로 내려받는다
@@ -73,8 +85,18 @@ tabs.records = (() => {
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   };
   /** 목표 랩타임: 개인 최고·이론 최고와 비교. */
+  let goalFilled = null;   // 입력 칸에 채워 둔 목표 (서킷·차량|ms): 바뀔 때만 다시 채운다 (적는 중에 지우지 않게)
   function goal(d) {
     const t = d.target, pb = d.bestClean, box = $('#rGoal', el);
+    if (PC) {
+      const key = `${picked.track}|${picked.car}|${t}`;
+      if (goalFilled !== key) {
+        goalFilled = key;
+        $('#rGoalM', el).value = t == null ? '' : Math.floor(t / 60000);
+        $('#rGoalS', el).value = t == null ? '' : String(Math.floor(t % 60000 / 1000)).padStart(2, '0');
+        $('#rGoalF', el).value = t == null ? '' : String(t % 1000).padStart(3, '0');
+      }
+    }
     if (t == null) { box.innerHTML = `<div class="note">${PC ? '이 서킷·차량으로 닿고 싶은 랩타임을 적어 두면 개인 최고와 얼마나 남았는지 보여 줍니다. 주행 탭에도 나옵니다.' : '목표 랩타임은 PC의 랩타임 기록기 창에서 정할 수 있습니다.'}</div>`; return; }
     const gap = pb == null ? null : pb - t, done = gap != null && gap <= 0;
     const ideal = d.ideal != null && pb != null && !done
