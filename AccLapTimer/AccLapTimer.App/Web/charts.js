@@ -84,8 +84,9 @@ class TrackMap {
     const room = this.btnRect(0)[0] - 10;   // 긴 정식 이름이 확대 버튼 밑으로 들어가지 않게
     while (fo > 8 && measure(c, lines.official, fo) > room) fo -= 0.5;
     const w = Math.max(measure(c, lines.name, fn, true), measure(c, lines.official, fo), measure(c, lines.facts, ff));
-    const h = fn * 1.3 + 2 + (lines.official ? fo * 1.35 : 0) + 4 + ff * 1.35;
-    return { ...lines, w, h, fn, fo, ff };
+    const top = Math.ceil(fn * 0.2);
+    const h = top + fn * 1.3 + 2 + (lines.official ? fo * 1.35 : 0) + 4 + ff * 1.35;
+    return { ...lines, w, h, fn, fo, ff, top };
   }
   /** 맨 아래 조작 안내 글. */
   hint() {
@@ -269,8 +270,10 @@ class TrackMap {
   }
   drawHeader(c) {
     const hd = this.header(c); if (!hd) return;
-    text(c, hd.name, 0, 0, hd.fn, C.ink, { bold: true, halo: 4 });
-    let y = hd.fn * 1.3 + 2;
+    // 한글 큰 글씨는 위쪽이 글자 상자보다 조금 높이 올라가 캔버스 맨 위에서 잘리므로 조금 내려 그린다
+    const top = hd.top;
+    text(c, hd.name, 0, top, hd.fn, C.ink, { bold: true, halo: 4 });
+    let y = top + hd.fn * 1.3 + 2;
     if (hd.official) { text(c, hd.official, 1, y, hd.fo, C.muted, { halo: 4 }); y += hd.fo * 1.35; }
     y += 4;
     text(c, hd.facts, 1, y, hd.ff, C.dim, { halo: 4 });
