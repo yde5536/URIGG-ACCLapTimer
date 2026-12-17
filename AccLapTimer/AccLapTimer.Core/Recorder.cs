@@ -50,6 +50,9 @@ public sealed class Recorder : IDisposable
     /// <summary>주행 기록(도미넌스용)을 모으고 저장할지.</summary>
     public bool SaveTraces { get => _tracker.CollectTrace; set => _tracker.CollectTrace = value; }
 
+    /// <summary>트랙을 벗어난 뒤 다시 시작한 랩이 남겨질 때 (기록 스레드에서 호출된다).</summary>
+    public event Action<AbortedLap>? LapAborted;
+
     /// <summary>랩이 저장될 때 (기록 스레드에서 호출된다).</summary>
     public event Action<LapSaved>? LapSaved;
 
@@ -187,16 +190,30 @@ public sealed class Recorder : IDisposable
         _pbTrace = withTrace == null ? null : _store.LoadTrace(withTrace.Id);
     }
 
+    /// <summary>추적기의 세션 번호에 맞는 DB 세션 (없으면 만든다: 랩이나 포기한 랩이 처음 남을 때).</summary>
+    private long SessionFor(int generation, DateTime startedAt, string track, string car, string session)
+    {
+        if (!_sessionIds.TryGetValue(generation, out var sid))
+        {
+            sid = _store.CreateSession(startedAt, track, car, session);
+            _sessionIds[generation] = sid;
+        }
+        return sid;
+    }
+
     private void Save(List<LapRecord> records)
     {
+        // 포기한 랩은 완주한 랩보다 먼저 일어난 일이라 먼저 남긴다
+        foreach (var a in _tracker.TakeAborted())
+        {
+            long asid = SessionFor(a.SessionGeneration, a.RecordedAt.AddMilliseconds(-a.ReachedMs), a.Track, a.Car, a.Session);
+            _store.InsertAbort(a, asid);
+            LapAborted?.Invoke(a);
+        }
         foreach (var r in records)
         {
-            if (!_sessionIds.TryGetValue(r.SessionGeneration, out var sid))
-            {
-                // 세션은 첫 랩이 저장될 때 만든다 (랩 없이 끝난 세션은 남기지 않는다). 시작 시각은 첫 랩이 시작된 때.
-                sid = _store.CreateSession(r.RecordedAt.AddMilliseconds(-r.LapTimeMs), r.Track, r.Car, r.Session);
-                _sessionIds[r.SessionGeneration] = sid;
-            }
+            // 세션은 첫 랩이 저장될 때 만든다 (랩 없이 끝난 세션은 남기지 않는다). 시작 시각은 첫 랩이 시작된 때.
+            long sid = SessionFor(r.SessionGeneration, r.RecordedAt.AddMilliseconds(-r.LapTimeMs), r.Track, r.Car, r.Session);
             // 신기록 판정은 저장하기 "전"의 최고 기록과 비교해야 한다.
             var prev = _store.BestLap(r.Track, r.Car);
             long id = _store.InsertLap(r, sid, SaveTraces);

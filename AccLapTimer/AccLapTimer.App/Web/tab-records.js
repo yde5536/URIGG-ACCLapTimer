@@ -147,7 +147,7 @@ tabs.records = (() => {
       row => tabs.analysis.goDate(me.track, me.car, row.d));
     // 지도를 먼저 채운다: 코너 이름(namesOf)을 지도 데이터로 붙이므로
     offFill(el, 'rOff', off, o.offtrack, (x, pts) => !x ? '' : pts.length
-      ? `랩이 무효가 된 위치 ${pts.length}번${x.since ? ` (${x.since}부터)` : ''}` : '아직 기록된 트랙 이탈이 없습니다 (v0.14.0부터 기록).');
+      ? `랩이 무효가 된 위치 ${pts.length}번${x.since ? ` (${x.since}부터)` : ''}${x.aborted ? ` · 그중 다시 시작한 랩 ${x.aborted}번` : ''}` : '아직 기록된 트랙 이탈이 없습니다 (v0.14.0부터 기록).');
     potFill(el, 'rPot', o.potential, '주행 기록이 있는 유효 랩이 있어야 계산할 수 있습니다.', off);
   }
   return { el, load, combo: true };

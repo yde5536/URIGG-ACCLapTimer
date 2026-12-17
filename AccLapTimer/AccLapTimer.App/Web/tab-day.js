@@ -83,36 +83,42 @@ tabs.analysis = (() => {
     $('#aNoToday', el).hidden = !d.noToday;
     cal.set(d.dates, t.date);
     $('#aPrevRun', el).disabled = !runDays.some(x => x < cur); $('#aNextRun', el).disabled = !runDays.some(x => x > cur);
-    const w = t.today ? '오늘' : '이날', pv = d.prev;
+    const w = t.today ? '오늘' : '이날', pv = d.prev, ab = d.aborts || [];
     $('#aDayTitle', el).textContent = t.today ? '오늘 기록' : `${td.getMonth() + 1}월 ${td.getDate()}일 기록`;
     const vs = (v, p) => v == null || p == null ? '' : `<div class="sub">지난번 대비 <span class="mono b ${v < p ? 'green' : v > p ? 'bad' : ''}">${delta(v - p)}</span></div>`;
     $('#aTiles', el).innerHTML = `
-      <div class="card"><div class="label">${w} 달린 랩</div><div class="tile-v mono">${t.all}</div><div class="sub">무효 랩 포함 · 아웃·인 랩 제외</div></div>
+      <div class="card"><div class="label">${w} 달린 랩</div><div class="tile-v mono">${t.all}</div><div class="sub">무효 랩 포함 · 아웃·인 랩 제외${ab.length ? ` · 다시 시작한 랩 ${ab.length}번 별도` : ''}</div></div>
       <div class="card"><div class="label">${w} 유효 랩</div><div class="tile-v mono green">${t.clean}</div></div>
       <div class="card"><div class="label">${w} 최고</div><div class="tile-v mono purple">${lap(t.best)}</div>${vs(t.best, pv?.best)}</div>
       <div class="card"><div class="label">빠른 ${t.topN || 5}랩 평균</div><div class="tile-v mono">${lap(t.top5)}</div>${vs(t.top5, pv?.top5)}</div>`;
     if (pv) { const q = dayOf(pv.date); $('#aPrevNote', el).textContent = `지난번에 달린 날 ${q.getMonth() + 1}월 ${q.getDate()}일 (${WD[q.getDay()]}): 최고 ${lap(pv.best)} · 빠른 ${pv.topN}랩 평균 ${lap(pv.top5)}`; }
     else $('#aPrevNote', el).textContent = '이전에 달린 날이 없습니다.';
     // 이날 랩: 그래프 + 세션별로 묶은 표
-    const has = t.laps.length > 0;
+    const has = t.laps.length > 0 || ab.length > 0;
     $('#aDayHas', el).hidden = !has; $('#aDayEmpty', el).hidden = has;
     trendChart.set(t.laps);
     const bs = [0, 1, 2].map(i => { const v = t.laps.filter(l => l.valid && l.s[i] != null).map(l => l.s[i]); return v.length ? Math.min(...v) : null; });
     const groups = [];
-    for (const l of t.laps) { const g = groups.at(-1); if (g && g.id === l.sessionId) g.laps.push(l); else groups.push({ id: l.sessionId, laps: [l] }); }
+    // 트랙을 벗어난 뒤 다시 시작한 랩(시간 없음)도 일어난 순서대로 끼운다
+    const items = [...t.laps, ...ab.map(a => ({ ...a, abort: true }))].sort((x, y) => x.ts < y.ts ? -1 : x.ts > y.ts ? 1 : 0);
+    for (const l of items) {
+      const g = groups.at(-1);
+      if (g && g.id === l.sessionId) (l.abort ? g.ab : g.laps).push(l), g.rows.push(l);
+      else groups.push({ id: l.sessionId, laps: l.abort ? [] : [l], ab: l.abort ? [l] : [], rows: [l] });
+    }
     const box = $('#aSess', el);
     box.innerHTML = groups.map((g, k) => {
-      const f = g.laps[0], clean = g.laps.filter(l => l.clean), best = clean.length ? Math.min(...clean.map(l => l.ms)) : null;
+      const f = g.rows[0], clean = g.laps.filter(l => l.clean), best = clean.length ? Math.min(...clean.map(l => l.ms)) : null;
       const title = `${hm(f.at)} ${f.session}`;
       const btns = g.id == null ? '' : `<div class="btns"><button class="btn sm" data-act="cmp" data-sid="${g.id}">이 세션 랩 비교</button>` +
         (PC ? `<button class="btn sm" data-act="note" data-sid="${g.id}">${notes[g.id] ? '메모 고치기' : '메모'}</button><button class="btn sm danger" data-act="del" data-sid="${g.id}" data-n="${g.laps.length}" data-title="${esc(title)}">세션 삭제</button>` : '') + '</div>';
       const key = `${t.date}|${g.id ?? k}`, open = openSess.has(key) || groups.length === 1;
-      return `<div class="sess${open ? ' open' : ''}" data-key="${key}"><div class="sess-head"><div><i class="sess-arrow">▸</i><b>${esc(title)}</b> <span class="muted">· 랩 ${g.laps.length} · 유효 ${clean.length}${best != null ? ` · 최고 <span class="mono purple">${lap(best)}</span>` : ''}</span></div>${btns}</div>${g.id != null && notes[g.id] ? `<div class="sess-note">${esc(notes[g.id])}</div>` : ''}<div class="sess-tbl" data-k="${k}"></div></div>`;
+      return `<div class="sess${open ? ' open' : ''}" data-key="${key}"><div class="sess-head"><div><i class="sess-arrow">▸</i><b>${esc(title)}</b> <span class="muted">· 랩 ${g.laps.length} · 유효 ${clean.length}${g.ab.length ? ` · 다시 시작 ${g.ab.length}` : ''}${best != null ? ` · 최고 <span class="mono purple">${lap(best)}</span>` : ''}</span></div>${btns}</div>${g.id != null && notes[g.id] ? `<div class="sess-note">${esc(notes[g.id])}</div>` : ''}<div class="sess-tbl" data-k="${k}"></div></div>`;
     }).join('');
     groups.forEach((g, k) => putTable($(`.sess-tbl[data-k="${k}"]`, box), [{ t: '시각' }, ...LAP_COLS],
-      g.laps.map(l => ({ cells: [{ v: l.at.slice(11), cls: 'muted' }, ...lapCells(l, t.best, bs)] }))));
+      g.rows.map(l => ({ cells: [{ v: l.at.slice(11), cls: 'muted' }, ...(l.abort ? abortCells(l) : lapCells(l, t.best, bs))] }))));
     // 지도를 먼저 채운다: 코너 이름(namesOf)을 지도 데이터로 붙이므로
-    offFill(el, 'aOff', off, d.offtrack, (o, pts) => !o ? '' : pts.length ? `이날 랩이 무효가 된 위치 ${pts.length}번` : '이날 기록된 트랙 이탈이 없습니다.');
+    offFill(el, 'aOff', off, d.offtrack, (o, pts) => !o ? '' : pts.length ? `이날 랩이 무효가 된 위치 ${pts.length}번${o.aborted ? ` (다시 시작한 랩 ${o.aborted}번 포함)` : ''}` : '이날 기록된 트랙 이탈이 없습니다.');
     potFill(el, 'aPot', d.potential, '이날 주행 기록이 있는 유효 랩이 없습니다.', off);
     // 코너별 꾸준함: 흔들림(±)이 큰 코너부터
     const rows = [...(d.spread || [])].sort((x, y) => y.sd - x.sd), worst = rows.slice(0, 3).map(r => r.n);

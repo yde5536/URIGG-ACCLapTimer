@@ -104,6 +104,8 @@ public sealed class AppServices : IDisposable
             Web.NotifyChanged();
             LapSaved?.Invoke(e);
         });
+        // 트랙을 벗어난 뒤 다시 시작한 랩이 남으면 열린 화면(하루 탭·트랙 이탈 지도)을 새로 고친다
+        Recorder.LapAborted += _ => _ui.BeginInvoke(() => Web.NotifyChanged());
         Recorder.Error += ex => System.Diagnostics.Debug.WriteLine(ex);
         Recorder.Start();
     }

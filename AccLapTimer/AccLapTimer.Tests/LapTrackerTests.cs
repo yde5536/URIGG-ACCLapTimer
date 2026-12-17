@@ -88,6 +88,7 @@ public class LapTrackerTests
         Assert.Null(r.OffTrack);
         Assert.Equal([35000, 40000, 33000], r.SectorsMs!);
         Assert.InRange(r.Trace!.TimeAt(0.5f), 53900, 54100);
+        Assert.Empty(d.Tracker.TakeAborted());   // 출발 전 구간은 랩이 아니라 포기한 랩으로 남기지 않는다
     }
 
     /// <summary>되돌아간 뒤 출발선까지 무효 표시가 남아 있어도 첫 랩은 유효해야 한다.</summary>
@@ -117,6 +118,41 @@ public class LapTrackerTests
         Assert.Equal(expected, d.Records[1].IsValid);
         Assert.Equal([35000, 40000, 33500], d.Records[1].SectorsMs!);
         if (!expected) Assert.InRange(d.Records[1].OffTrack!.Position, 0.54f, 0.56f);
+
+        // 벗어난 뒤 차고로 돌아간 랩 2는 시간 없이 "포기한 랩"으로 남는다
+        var a = Assert.Single(d.Tracker.TakeAborted());
+        Assert.Equal(2, a.LapNumber);
+        Assert.Equal(50000, a.ReachedMs);
+        Assert.InRange(a.OffTrack!.Position, 0.41f, 0.43f);
+        Assert.Empty(d.Tracker.TakeAborted());   // 한 번 꺼내면 비워진다
+    }
+
+    /// <summary>트랙을 벗어나지 않고 다시 시작한 랩, 아웃 랩, 잠깐 튄 시간은 포기한 랩으로 남기지 않는다.</summary>
+    [Theory]
+    [InlineData("valid")]
+    [InlineData("outlap")]
+    [InlineData("short")]
+    public void Restart_WithoutOffTrack_OrOnOutLap_IsNotKept(string kind)
+    {
+        var d = new Driver();
+        d.Feed(0, 0, pit: kind == "outlap");
+        int end = kind == "short" ? 2500 : 40000;
+        for (int t = 500; t <= end; t += 500)
+            d.Feed(0, t, valid: kind == "valid" || t < 1500, pit: kind == "outlap" && t < 5000, pos: t / 108000f);
+        for (int t = 0; t <= 5000; t += 500) d.Feed(0, t, pos: 0.9f + t / 100000f);   // 차고로 돌아가 다시 출발
+        Assert.Empty(d.Tracker.TakeAborted());
+    }
+
+    /// <summary>되돌아간 직후 게임을 나가도(메뉴) 포기한 랩은 남는다.</summary>
+    [Fact]
+    public void Restart_ThenMenu_StillKept()
+    {
+        var d = new Driver();
+        d.Feed(0, 0);
+        for (int t = 500; t <= 30000; t += 500) d.Feed(0, t, valid: t < 20000, pos: t / 108000f);
+        d.Feed(0, 0, pos: 0.9f);
+        d.Tracker.Flush();
+        Assert.Single(d.Tracker.TakeAborted());
     }
 
     /// <summary>완주할 때 랩 시간이 랩 수보다 먼저 0이 되어도, 그 랩의 무효와 섹터를 잃으면 안 된다.</summary>
@@ -149,6 +185,8 @@ public class LapTrackerTests
         d.Feed(0, 0, pos: 0.5f);
         d.Feed(0, 50050, pos: 0.5f);
         Assert.False(d.Tracker.CurrentLapValid);
+        for (int i = 0; i < 40; i++) d.Feed(0, 50100 + i * 50, pos: 0.5f);
+        Assert.Empty(d.Tracker.TakeAborted());
     }
 
     [Fact]

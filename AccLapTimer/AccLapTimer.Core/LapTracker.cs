@@ -21,6 +21,14 @@ public sealed record LapRecord(
     int LapNumber, int LapTimeMs, int[]? SectorsMs, bool IsValid, bool IsPitLap,
     LapTrace? Trace, int SessionGeneration, OffTrack? OffTrack = null);
 
+/// <summary>
+/// 트랙을 벗어난 뒤 완주하지 않고 다시 시작한 랩 (차고로 돌아가기 등). 랩 시간은 없고, 했다는 사실과 이탈 위치만 남긴다.
+/// ReachedMs = 다시 시작하기 직전까지 흐른 랩 시간.
+/// </summary>
+public sealed record AbortedLap(
+    DateTime RecordedAt, string Track, string Car, string Session, string Player,
+    int LapNumber, int ReachedMs, OffTrack? OffTrack, int SessionGeneration);
+
 /// <summary>랩이 무효가 된 순간의 위치 (트랙 이탈 지점): 진행률과 게임 좌표.</summary>
 public sealed record OffTrack(float Position, float X, float Z);
 
@@ -52,9 +60,19 @@ public sealed class LapTracker
     /// <summary>완주할 때 랩 시간이 completedLaps보다 먼저 0이 될 수 있다. 이 시간(초) 안에 완주하면 되돌아가기 전 랩의 완주로 본다.</summary>
     public const double RestartDoneWindow = 1.0;
 
+    /// <summary>다시 시작한 무효 랩을 남기려면 이만큼(ms)은 달렸어야 한다 (출발 직후 튄 값은 무시).</summary>
+    public const int AbortMinMs = 3000;
+
+    /// <summary>
+    /// 출발선에서 시작한 랩만 "포기한 랩"으로 남긴다. 핫랩의 출발 전 구간(파라볼리카 앞 등)에서 시작한 시도는 랩이 아니다.
+    /// 결승선을 지나는 순간 진행률이 0 근처이거나, 아직 1에서 넘어가기 직전일 수 있다.
+    /// </summary>
+    private static bool AtStartLine(float pos) => pos < 0.1f || pos > 0.99f;
+
     /// <summary>랩 시간이 되돌아가기 직전의 랩 상태 (되돌아간 게 재시작이 아니었을 때 되살린다).</summary>
     private sealed record Dropped(
-        double At, int TimeMs, bool Valid, bool Pit, bool Observed, List<int> Splits, List<TraceSample> Trace, OffTrack? Off);
+        double At, int TimeMs, bool Valid, bool Pit, bool Observed, List<int> Splits, List<TraceSample> Trace, OffTrack? Off,
+        float StartPos, int LapNumber, string Track, string Car, string Session, string Player, int Generation);
 
     private sealed class Pending
     {
@@ -67,6 +85,8 @@ public sealed class LapTracker
     private (string, string, string)? _key;   // (서킷, 차량, 세션) — 바뀌면 다른 세션
     private int _prevCompleted, _prevSector, _prevCurrentTime, _prevLastTime;
     private bool _lapValid = true, _lapPit, _observedFromStart;
+    private float _startPos;                   // 현재 랩이 시작된 곳의 진행률
+    private readonly List<AbortedLap> _aborted = [];
     private List<int> _splits = [];           // 현재 랩의 누적 스플릿(ms): [S1 끝, S2 끝, ...]
     private List<TraceSample> _trace = [];    // 현재 랩의 주행 기록 (위치·속도)
     private OffTrack? _off;                    // 현재 랩이 무효가 된 위치
@@ -87,12 +107,33 @@ public sealed class LapTracker
     /// <summary>이번 랩에 피트(차고·피트 레인)를 거쳤는지 (아웃 랩·인 랩).</summary>
     public bool CurrentLapPit => _lapPit;
 
+    /// <summary>그동안 확정된 "트랙 이탈 후 다시 시작한 랩"을 꺼낸다 (꺼낸 것은 지운다).</summary>
+    public List<AbortedLap> TakeAborted()
+    {
+        if (_aborted.Count == 0) return [];
+        var list = _aborted.ToList();
+        _aborted.Clear();
+        return list;
+    }
+
     public void Reset()
     {
         _key = null;
         _prevCompleted = _prevSector = _prevCurrentTime = _prevLastTime = 0;
         _lapValid = true; _lapPit = false; _observedFromStart = false;
-        _splits = []; _trace = []; _pending = null; _off = null; _dropped = null;
+        _splits = []; _trace = []; _pending = null; _off = null; _dropped = null; _startPos = 0;
+    }
+
+    /// <summary>
+    /// 되돌아간 시도가 정말 버려졌다고 확정한다 (되살릴 시간이 지났거나, 세션이 끝났거나, 새 시도로 바뀌었을 때).
+    /// 트랙을 벗어나 무효가 된 랩이면 시간 없이 "포기한 랩"으로 남긴다. 아웃 랩(피트를 거친 랩)은 뺀다.
+    /// </summary>
+    private void SettleDropped()
+    {
+        if (_dropped is not { } d) return;
+        _dropped = null;
+        if (!d.Valid && !d.Pit && d.Observed && d.TimeMs >= AbortMinMs && AtStartLine(d.StartPos))
+            _aborted.Add(new AbortedLap(DateTime.Now, d.Track, d.Car, d.Session, d.Player, d.LapNumber, d.TimeMs, d.Off, d.Generation));
     }
 
     public List<LapRecord> Update(Sample s, double now)
@@ -106,6 +147,7 @@ public sealed class LapTracker
             output.AddRange(Flush());
             Reset();
         }
+        if (_dropped is { } old && now - old.At > RestartDoneWindow) SettleDropped();
 
         if (_key == null)
         {
@@ -130,7 +172,9 @@ public sealed class LapTracker
         // 완주 없이 랩 시간만 되돌아갔다: 버린 시도의 무효·섹터·주행 기록을 새 랩에 물려주지 않는다
         if (!lapDone && s.CurrentTimeMs < _prevCurrentTime - RestartDropMs)
         {
-            _dropped = new Dropped(now, _prevCurrentTime, _lapValid, _lapPit, _observedFromStart, _splits, _trace, _off);
+            SettleDropped();   // 앞서 되돌아간 시도가 아직 남아 있으면 그건 버려진 것으로 확정
+            _dropped = new Dropped(now, _prevCurrentTime, _lapValid, _lapPit, _observedFromStart, _splits, _trace, _off,
+                _startPos, _prevCompleted + 1, s.Track, s.Car, s.Session, s.Player, SessionGeneration);
             BeginLap(s, observed: s.CurrentTimeMs is >= 0 and < 2000);
         }
         // 되돌아간 게 재시작이 아니었다: 바로 뒤에 완주했거나(게임 값이 한 프레임 어긋남), 시간이 잠깐 튀었다가 제자리로 왔다
@@ -138,7 +182,7 @@ public sealed class LapTracker
                                                : s.CurrentTimeMs >= d.TimeMs && s.CurrentTimeMs - _prevCurrentTime > RestartDropMs
                                                  && now - d.At <= RestartDoneWindow))
         {
-            (_lapValid, _lapPit, _observedFromStart, _splits, _trace, _off) = (d.Valid, d.Pit, d.Observed, d.Splits, d.Trace, d.Off);
+            (_lapValid, _lapPit, _observedFromStart, _splits, _trace, _off, _startPos) = (d.Valid, d.Pit, d.Observed, d.Splits, d.Trace, d.Off, d.StartPos);
             _dropped = null;
         }
 
@@ -197,6 +241,7 @@ public sealed class LapTracker
     /// <summary>메뉴로 나가거나 게임이 꺼질 때, 보류 중인 랩을 마지막으로 본 값으로 확정한다.</summary>
     public List<LapRecord> Flush()
     {
+        SettleDropped();
         if (_pending == null) return [];
         var p = _pending;
         _pending = null;
@@ -213,6 +258,7 @@ public sealed class LapTracker
         _trace = [];
         _off = null;
         _observedFromStart = observed;
+        _startPos = s.Position;
     }
 
     private void Start(Sample s, (string, string, string) key)
@@ -224,6 +270,7 @@ public sealed class LapTracker
         _prevCurrentTime = s.CurrentTimeMs;
         _prevLastTime = s.LastTimeMs;
         _lapPit = s.InPitLane;
+        _startPos = s.Position;
         // 랩 도중에 켰다면 앞쪽 섹터와 유효 여부를 놓쳤으므로 "불완전". 랩 시작 직후(섹터 0, 2초 이내)는 인정.
         _observedFromStart = s.SectorIndex == 0 && s.CurrentTimeMs is >= 0 and < 2000;
         _lapValid = s.IsValidLap || s.CurrentTimeMs < ValidFlagGraceMs;

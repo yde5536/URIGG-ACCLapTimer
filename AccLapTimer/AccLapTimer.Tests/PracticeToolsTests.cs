@@ -52,6 +52,31 @@ public class PracticeToolsTests : IDisposable
     }
 
     [Fact]
+    public void AbortedLaps_ShowInDayAndAreDeletedWithTheSession()
+    {
+        var store = new LapStore(Path.Combine(_dir, "ab.db"));
+        var now = DateTime.Now;
+        long sid = store.CreateSession(now.AddMinutes(-5), "monza", "car", "HOTLAP");
+        store.InsertLap(L(now.AddMinutes(-3), "car", 1, 108000), sid, false);
+        store.InsertAbort(new AbortedLap(now.AddMinutes(-1), "monza", "car", "HOTLAP", "p", 2, 50000, new OffTrack(0.42f, 10, 20), 1), sid);
+        store.InsertAbort(new AbortedLap(now, "monza", "other", "HOTLAP", "p", 1, 9000, null, 1), sid);
+        var a = Assert.Single(store.Aborts("monza", "car"));
+        Assert.Equal((2, 50000, "HOTLAP"), (a.LapNumber, a.ReachedMs, a.SessionType));
+        Assert.Equal(0.42f, a.Off!.Position, 3);
+        Assert.Null(store.Aborts("monza", "other")[0].Off);
+        Assert.Single(store.Laps("monza", "car", includeInvalid: true));   // 랩 표에는 섞이지 않는다
+        using (var day = JsonDocument.Parse(WebData.Day(store, "monza", "car")))
+        {
+            var ab = Assert.Single(day.RootElement.GetProperty("aborts").EnumerateArray());
+            Assert.Equal(2, ab.GetProperty("lap").GetInt32());
+            Assert.Equal(sid, ab.GetProperty("sessionId").GetInt64());
+            Assert.Equal("핫랩", ab.GetProperty("session").GetString());
+        }
+        store.DeleteSession(sid);
+        Assert.Empty(store.Aborts("monza", "car"));
+    }
+
+    [Fact]
     public void Week_CountsLapsAndPersonalBestsFromMonday()
     {
         var store = new LapStore(Path.Combine(_dir, "w.db"));

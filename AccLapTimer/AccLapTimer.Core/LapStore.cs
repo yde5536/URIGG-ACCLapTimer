@@ -12,6 +12,9 @@ public sealed record LapRow(
     public int?[] Sectors => [S1, S2, S3];
 }
 
+/// <summary>트랙을 벗어난 뒤 다시 시작한 랩 (랩 시간 없음).</summary>
+public sealed record AbortRow(long Id, long SessionId, DateTime RecordedAt, int LapNumber, int ReachedMs, OffTrack? Off, string SessionType);
+
 public sealed record SessionRow(
     long Id, DateTime StartedAt, string Track, string Car, string SessionType,
     int Laps, int ValidLaps, int? BestMs, double? MeanMs, DateTime LastAt);
@@ -65,6 +68,19 @@ public sealed class LapStore
             session_id INTEGER PRIMARY KEY,
             note       TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS lap_aborts (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id   INTEGER NOT NULL,
+            recorded_at  TEXT    NOT NULL,
+            track        TEXT    NOT NULL,
+            car_model    TEXT    NOT NULL,
+            lap_number   INTEGER,
+            reached_ms   INTEGER NOT NULL,
+            pos          REAL,
+            x            REAL,
+            z            REAL
+        );
+        CREATE INDEX IF NOT EXISTS idx_aborts_track_car ON lap_aborts(track, car_model);
         CREATE TABLE IF NOT EXISTS lap_offtrack (
             lap_id INTEGER PRIMARY KEY,
             pos    REAL NOT NULL,
@@ -234,6 +250,47 @@ public sealed class LapStore
                 ("$id", id), ("$p", (double)o.Position), ("$x", (double)o.X), ("$z", (double)o.Z));
         tx.Commit();
         return id;
+    }
+
+    /// <summary>트랙을 벗어난 뒤 다시 시작한 랩 하나를 남긴다 (랩 시간 없음).</summary>
+    public long InsertAbort(AbortedLap a, long sessionId)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO lap_aborts (session_id, recorded_at, track, car_model, lap_number, reached_ms, pos, x, z)
+            VALUES ($sid,$at,$tr,$car,$n,$ms,$p,$x,$z); SELECT last_insert_rowid();
+            """;
+        cmd.Parameters.AddWithValue("$sid", sessionId);
+        cmd.Parameters.AddWithValue("$at", FormatTime(a.RecordedAt));
+        cmd.Parameters.AddWithValue("$tr", a.Track);
+        cmd.Parameters.AddWithValue("$car", a.Car);
+        cmd.Parameters.AddWithValue("$n", a.LapNumber);
+        cmd.Parameters.AddWithValue("$ms", a.ReachedMs);
+        cmd.Parameters.AddWithValue("$p", a.OffTrack is { } o1 ? (object)(double)o1.Position : DBNull.Value);
+        cmd.Parameters.AddWithValue("$x", a.OffTrack is { } o2 ? (object)(double)o2.X : DBNull.Value);
+        cmd.Parameters.AddWithValue("$z", a.OffTrack is { } o3 ? (object)(double)o3.Z : DBNull.Value);
+        return (long)cmd.ExecuteScalar()!;
+    }
+
+    /// <summary>이 서킷·차량에서 트랙을 벗어난 뒤 다시 시작한 랩들 (오래된 것부터).</summary>
+    public List<AbortRow> Aborts(string track, string car)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = """
+            SELECT a.id, a.session_id, a.recorded_at, a.lap_number, a.reached_ms, a.pos, a.x, a.z, IFNULL(s.session_type,'')
+            FROM lap_aborts a LEFT JOIN sessions s ON s.id = a.session_id
+            WHERE a.track=$t AND a.car_model=$c ORDER BY a.recorded_at, a.id
+            """;
+        cmd.Parameters.AddWithValue("$t", track);
+        cmd.Parameters.AddWithValue("$c", car);
+        using var r = cmd.ExecuteReader();
+        var list = new List<AbortRow>();
+        while (r.Read())
+            list.Add(new AbortRow(r.GetInt64(0), r.GetInt64(1), ParseTime(r.GetString(2)), r.IsDBNull(3) ? 0 : r.GetInt32(3), r.GetInt32(4),
+                r.IsDBNull(5) ? null : new OffTrack((float)r.GetDouble(5), (float)r.GetDouble(6), (float)r.GetDouble(7)), r.GetString(8)));
+        return list;
     }
 
     /// <summary>이 서킷·차량의 개인 최고 (정상 랩 중).</summary>
@@ -421,6 +478,7 @@ public sealed class LapStore
         Exec(c, "DELETE FROM lap_traces_broken WHERE lap_id IN (SELECT id FROM laps WHERE session_id=$s)", ("$s", sessionId));
         Exec(c, "DELETE FROM lap_offtrack WHERE lap_id IN (SELECT id FROM laps WHERE session_id=$s)", ("$s", sessionId));
         Exec(c, "DELETE FROM laps WHERE session_id=$s", ("$s", sessionId));
+        Exec(c, "DELETE FROM lap_aborts WHERE session_id=$s", ("$s", sessionId));
         Exec(c, "DELETE FROM sessions WHERE id=$s", ("$s", sessionId));
         Exec(c, "DELETE FROM session_notes WHERE session_id=$s", ("$s", sessionId));
         tx.Commit();
