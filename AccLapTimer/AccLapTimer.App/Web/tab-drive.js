@@ -11,7 +11,6 @@ tabs.drive = (() => {
           <div class="btns"><button class="btn sm" id="dLastDay">하루 탭에서 자세히</button><button class="btn sm" id="dLastCmp">이 세션 랩 비교</button></div></div>
         <div class="row cols4 gap" id="dLastTiles"></div>
         <div class="sess-note" id="dLastNote" hidden></div>
-        <div id="dNext"></div>
       </div>
       <div class="panel gap" id="dGoals" hidden><div class="head"><h2>목표까지</h2></div><div id="dGoalsTbl"></div></div>
       <div id="dWeekSlot"></div>
@@ -69,6 +68,7 @@ tabs.drive = (() => {
   $('#dWkPrev', el).onclick = () => { wkBack++; week(); };
   $('#dWkNext', el).onclick = () => { if (wkBack > 0) { wkBack--; week(); } };
   const mins = m => m >= 60 ? `${Math.floor(m / 60)}시간 ${m % 60}분` : `${m}분`;
+  const minsU = m => m >= 60 ? `${Math.floor(m / 60)}<span class="u">시간</span> ${m % 60}<span class="u">분</span>` : `${m}<span class="u">분</span>`;
   /** 한 주 연습 요약 (월~일): 달린 날·랩·시간, 개인 최고를 갈아 치운 횟수, 서킷·차량별 표. */
   async function week() {
     const my = ++wkReq;
@@ -83,8 +83,8 @@ tabs.drive = (() => {
     $('#dWkTiles', el).innerHTML = `
       <div class="card"><div class="label">달린 날</div><div class="tile-v">${s.days} <span class="dim" style="font-size:15px">/ 7</span></div>${vs(s.days, p.days, '일')}</div>
       <div class="card"><div class="label">달린 랩</div><div class="tile-v">${s.laps}</div>${vs(s.laps, p.laps, '랩')}</div>
-      <div class="card"><div class="label">주행 시간</div><div class="tile-v">${mins(s.minutes)}</div><div class="sub">유효 랩 ${s.clean}개</div></div>
-      <div class="card"><div class="label">개인 최고 갱신</div><div class="tile-v ${w.pbs ? 'purple' : ''}">${w.pbs}번</div><div class="sub">${w.combos.filter(c => c.first).length ? `처음 달린 조합 ${w.combos.filter(c => c.first).length}개` : ''}</div></div>`;
+      <div class="card"><div class="label">주행 시간</div><div class="tile-v">${minsU(s.minutes)}</div><div class="sub">유효 랩 ${s.clean}개</div></div>
+      <div class="card"><div class="label">개인 최고 갱신</div><div class="tile-v ${w.pbs ? 'purple' : ''}">${w.pbs}<span class="u">번</span></div><div class="sub">${w.combos.filter(c => c.first).length ? `처음 달린 조합 ${w.combos.filter(c => c.first).length}개` : ''}</div></div>`;
     const top = Math.max(1, ...w.days.map(d => d.minutes));
     $('#dWkDays', el).innerHTML = w.days.map((d, i) => `<div class="wkday${d.future ? ' future' : ''}" title="${md(d.date)} · ${d.laps}랩 · ${mins(d.minutes)}">
       <div class="wkbar"><i style="height:${d.minutes ? Math.max(6, d.minutes / top * 100) : 0}%"></i></div>
@@ -120,11 +120,6 @@ tabs.drive = (() => {
           ${s.aborts ? `<div class="sub">다시 시작 ${s.aborts}번</div>` : ''}</div>
         <div class="card"><div class="label">개인 최고</div><div class="tile-v">${lap(s.pb)}</div><div class="sub">${s.pbWhen || ''}</div></div>`;
       const note = $('#dLastNote', el); note.hidden = !s.note; note.textContent = s.note || '';
-      // 다음엔 여기: 이 세션에서 시간을 가장 많이 잃은 코너
-      const names = cornerNames(s.track, s.corners);
-      $('#dNext', el).innerHTML = s.lose.length ? `<div class="label" style="margin-top:16px">다음엔 여기</div>` + s.lose.map(g => `
-        <div class="fb-item"><div class="fb-c">${esc(cornerLabel(g.n, names))} <span class="muted">· ${g.left ? '좌' : '우'}</span></div>
-        <div class="fb-t mono b bad">${(g.ms / 1000).toFixed(3)}</div><div class="fb-r muted">이 세션 가장 빠른 랩이 이 코너 최고보다 느렸던 시간</div></div>`).join('') : '';
     }
     // 목표까지: 정해 둔 목표마다 개인 최고에서 남은 시간
     $('#dGoals', el).hidden = !h.goals.length;

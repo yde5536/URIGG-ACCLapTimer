@@ -125,7 +125,6 @@ public class PracticeToolsTests : IDisposable
         Assert.Equal((2, 1, 138000, 1), (last.GetProperty("laps").GetInt32(), last.GetProperty("clean").GetInt32(), last.GetProperty("best").GetInt32(), last.GetProperty("aborts").GetInt32()));
         Assert.True(last.GetProperty("newPb").GetBoolean());   // 이 조합의 첫 세션이라 새 개인 최고
         Assert.Equal("타이어 압 낮춤", last.GetProperty("note").GetString());
-        Assert.Empty(last.GetProperty("lose").EnumerateArray());   // 주행 기록이 없으면 코너 분석도 없다
 
         // 목표: 아직 못 이룬 것이 먼저
         var goals = d.RootElement.GetProperty("goals").EnumerateArray().ToList();

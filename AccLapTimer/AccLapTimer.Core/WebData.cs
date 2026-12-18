@@ -65,18 +65,6 @@ public static class WebData
             var allClean = store.Laps(s.Track, s.Car, includeInvalid: false);
             var before = allClean.Where(l => l.SessionId != s.Id && l.RecordedAt < start).Select(l => (int?)l.LapTimeMs).Min();
             var pb = allClean.MinBy(l => l.LapTimeMs);
-            // 다음엔 여기: 이 세션의 가장 빠른 랩이 코너마다 이 세션의 그 코너 최고보다 느렸던 만큼 (주행 기록이 있는 유효 랩 2개 이상)
-            var traced = clean.Where(l => l.HasTrace).Select(l => (l.Id, Trace: store.LoadTrace(l.Id))).Where(x => x.Trace != null)
-                .Select(x => (x.Id, Trace: x.Trace!)).ToList();
-            object[] lose = [];
-            object[] corners = [];
-            if (traced.Count >= 2)
-            {
-                var best = traced.First();   // clean이 빠른 순이라 첫째가 가장 빠른 랩
-                lose = [.. Coach.Potential(best.Trace, traced).Where(g => g.GainMs >= 50).OrderByDescending(g => g.GainMs).Take(2)
-                    .Select(g => (object)new { n = g.Corner, left = g.Left, ms = R(g.GainMs, 0) })];
-                corners = [.. Corners.Detect(best.Trace).Select(c => (object)new { n = c.Number, f = R(c.Apex / (double)best.Trace.Points, 4), left = c.Left })];
-            }
             last = new
             {
                 id = s.Id, track = s.Track, trackName = Format.Track(s.Track), car = s.Car, session = Format.Session(s.SessionType),
@@ -88,7 +76,6 @@ public static class WebData
                 newPb = clean.Count > 0 && (before == null || clean[0].LapTimeMs < before), before,
                 pb = pb?.LapTimeMs, pbWhen = pb == null ? null : Format.When(pb.RecordedAt, now),
                 note = store.Notes([s.Id]).GetValueOrDefault(s.Id),
-                lose, corners,
             };
         }
         var stats = store.ComboStats();
