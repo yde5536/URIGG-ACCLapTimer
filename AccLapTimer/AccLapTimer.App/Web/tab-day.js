@@ -4,7 +4,7 @@ tabs.analysis = (() => {
   const el = page('analysis', `
     <div class="adate"><span id="aDate"></span><span class="adate-note" id="aNoToday" hidden>오늘은 아직 기록 없음</span></div>
     <div class="filters"><span class="label">서킷</span><select class="trk" id="aTrack"></select><span class="label">차량</span><select class="wide" id="aCombo"></select></div>
-    <div class="empty" id="aEmpty" hidden>아직 기록이 없습니다. 게임에서 랩을 완주하면 여기에 쌓입니다.</div>
+    <div class="empty" id="aEmpty" hidden>아직 기록이 없습니다. ACC에서 랩을 완주하면 여기에 쌓입니다.</div>
     <div id="aBody">
       <div class="row daytop gap">
         <div class="panel">

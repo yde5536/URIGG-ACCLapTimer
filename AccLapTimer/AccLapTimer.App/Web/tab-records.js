@@ -11,7 +11,7 @@ tabs.records = (() => {
       <div class="note" id="rCarsNote"></div>
       <div id="rCarsTbl"></div>
     </div>
-    <div class="empty" id="rEmpty" hidden>아직 기록이 없습니다. 게임에서 랩을 완주하면 여기에 쌓입니다.</div>
+    <div class="empty" id="rEmpty" hidden>아직 기록이 없습니다. ACC에서 랩을 완주하면 여기에 쌓입니다.</div>
     <div id="rBody">
       <div class="row cols5 gap">
         <div class="card"><div class="label">개인 최고</div><div class="tile-v purple" id="rBest">—</div></div>

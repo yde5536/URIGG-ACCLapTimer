@@ -1,44 +1,5 @@
 namespace AccLapTimer.Core.Shm;
 
-/// <summary>어느 게임의 공유 메모리인지. 두 게임은 매핑 이름이 같아서 실행 중인 프로그램으로 구분한다.</summary>
-public enum Game { Acc, Ac }
-
-/// <summary>
-/// 원래 아세토코르사(AC1)의 공유 메모리에서 ACC와 위치가 다른 필드.
-/// AC1 문서(SharedFileOut.h, #pragma pack(4))의 구조체를 계산한 값이다.
-/// 앞부분(상태·세션·랩 수·랩 시간·섹터·피트·진행률)과 물리·정적 페이지의 앞부분은 ACC와 같다.
-/// ACC는 AC1 구조 뒤에 필드를 덧붙이면서 진행률(248) 뒤를 바꿨다: AC1은 내 차 좌표 하나뿐이고 유효 랩 값이 없다.
-/// </summary>
-public static class AcLayout
-{
-    /// <summary>AC1 서킷·차량 id 앞에 붙인다. 같은 이름의 ACC 서킷(몬차 등) 기록과 섞이지 않게.</summary>
-    public const string Prefix = "ac:";
-
-    public static class Physics
-    {
-        public const int NumberOfTyresOut = 244;   // 트랙 밖으로 나간 바퀴 수 (0~4)
-    }
-
-    public static class Graphics
-    {
-        public const int CarCoordinates = 252;     // float[3] 내 차 (x, y, z)
-        public const int Flag = 268;
-        public const int IsInPitLane = 276;
-        public const int Size = 288;               // 여기까지만 쓴다 (버전마다 뒤에 필드가 붙는다)
-    }
-
-    public static class Static
-    {
-        public const int TrackConfiguration = 524; // wchar 문자열 (레이아웃: gp, national 등. 없으면 빈 값)
-    }
-
-    /// <summary>
-    /// AC1은 랩이 유효한지 알려 주지 않는다. 바퀴가 이 수보다 많이 트랙 밖으로 나가면 무효로 본다
-    /// (게임 기본 규칙: 두 바퀴까지는 허용).
-    /// </summary>
-    public const int TyresOutAllowed = 2;
-}
-
 /// <summary>
 /// ACC 공유 메모리 안에서 필요한 필드의 위치(바이트 오프셋).
 ///
@@ -59,7 +20,7 @@ public static class AccLayout
     // 각 페이지에서 읽을 범위(이 바이트 수만큼만 복사한다)
     public const int PhysicsSize = 592;     // currentMaxRpm(588)까지 (휴대폰 대시보드용 값 포함)
     public const int GraphicsSize = 1588;   // gapBehind(1584)까지
-    public const int StaticSize = 592;     // AC1의 trackConfiguration(524, wchar[33])까지. ACC 정적 페이지는 이보다 크다.
+    public const int StaticSize = 420;     // maxFuel(416)까지
 
     public static class Physics
     {

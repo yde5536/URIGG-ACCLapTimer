@@ -81,10 +81,6 @@ public sealed class LapStore
             z            REAL
         );
         CREATE INDEX IF NOT EXISTS idx_aborts_track_car ON lap_aborts(track, car_model);
-        CREATE TABLE IF NOT EXISTS content_names (
-            id   TEXT PRIMARY KEY,
-            name TEXT NOT NULL
-        );
         CREATE TABLE IF NOT EXISTS lap_offtrack (
             lap_id INTEGER PRIMARY KEY,
             pos    REAL NOT NULL,
@@ -229,8 +225,8 @@ public sealed class LapStore
                 VALUES ($at,$tr,$car,$ses,$pl,$n,$t,$s1,$s2,$s3,$v,$p,$sid); SELECT last_insert_rowid();
                 """;
             int?[] s = [r.SectorsMs?.ElementAtOrDefault(0), r.SectorsMs?.ElementAtOrDefault(1), r.SectorsMs?.ElementAtOrDefault(2)];
-            // ACC 서킷은 섹터가 3개라 컬럼 3개로 충분하다. 섹터 수가 다른 서킷(AC1 일부)은 섹터를 남기지 않는다.
-            if (r.SectorsMs == null || r.SectorsMs.Length != 3) s = [null, null, null];
+            // ACC 서킷은 섹터가 3개라 컬럼 3개로 충분하다.
+            if (r.SectorsMs == null || r.SectorsMs.Length < 3) s = [null, null, null];
             cmd.Parameters.AddWithValue("$at", FormatTime(r.RecordedAt));
             cmd.Parameters.AddWithValue("$tr", r.Track);
             cmd.Parameters.AddWithValue("$car", r.Car);
@@ -254,24 +250,6 @@ public sealed class LapStore
                 ("$id", id), ("$p", (double)o.Position), ("$x", (double)o.X), ("$z", (double)o.Z));
         tx.Commit();
         return id;
-    }
-
-    /// <summary>AC1 차·서킷의 보이는 이름 (게임 폴더에서 읽어 둔 것).</summary>
-    public List<(string Id, string Name)> ContentNames()
-    {
-        using var c = Open();
-        using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT id, name FROM content_names";
-        using var r = cmd.ExecuteReader();
-        var list = new List<(string, string)>();
-        while (r.Read()) list.Add((r.GetString(0), r.GetString(1)));
-        return list;
-    }
-
-    public void SetContentName(string id, string name)
-    {
-        using var c = Open();
-        Exec(c, "INSERT OR REPLACE INTO content_names (id, name) VALUES ($i,$n)", ("$i", id), ("$n", name));
     }
 
     /// <summary>트랙을 벗어난 뒤 다시 시작한 랩 하나를 남긴다 (랩 시간 없음).</summary>

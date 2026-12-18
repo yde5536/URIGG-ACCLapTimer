@@ -53,23 +53,8 @@ public static class Format
     /// <summary>차이 표시: +0.079 / −0.214.</summary>
     public static string Delta(double ms) => (ms < 0 ? "−" : "+") + (Math.Abs(ms) / 1000).ToString("0.000");
 
-    /// <summary>
-    /// ACC 내부 서킷 이름을 보기 좋게. 모르는 이름은 첫 글자만 대문자로.
-    /// AC1 서킷(ac:…)은 게임 폴더에서 읽어 둔 이름, 없으면 폴더 이름을 다듬어서.
-    /// </summary>
-    public static string Track(string id) => id.StartsWith(Shm.AcLayout.Prefix)
-        ? ContentNames.Get(id) ?? Pretty(id[Shm.AcLayout.Prefix.Length..].Replace('/', ' '))
-        : AccTrack(id);
-
-    /// <summary>폴더 이름 다듬기: ks_ 떼고, _를 띄어쓰기로, 첫 글자 대문자.</summary>
-    public static string Pretty(string id)
-    {
-        if (id.StartsWith("ks_")) id = id[3..];
-        id = id.Replace('_', ' ').Trim();
-        return id.Length > 0 ? char.ToUpper(id[0]) + id[1..] : id;
-    }
-
-    private static string AccTrack(string id) => id switch
+    /// <summary>ACC 내부 서킷 이름을 보기 좋게. 모르는 이름은 첫 글자만 대문자로.</summary>
+    public static string Track(string id) => id switch
     {
         "monza" => "Monza", "spa" => "Spa-Francorchamps", "nurburgring" => "Nürburgring", "nurburgring_24h" => "Nürburgring 24h",
         "silverstone" => "Silverstone", "brands_hatch" => "Brands Hatch", "barcelona" => "Barcelona", "hungaroring" => "Hungaroring",

@@ -179,37 +179,10 @@ function markStale() {
 // ---------- 서킷·차량 조합 ----------
 let combos = null;
 async function loadCombos() { combos = await api('combos'); return combos; }
-// 원래 아세토코르사(AC1) 차·서킷: id가 "ac:"로 시작한다. 보이는 이름은 PC 프로그램이 게임 폴더에서 읽어 둔 것 (/api/names).
-let NAMES = {};
-async function loadNames() { try { NAMES = await api('names') || {}; } catch { } }
-const isAc = id => typeof id === 'string' && id.startsWith('ac:');
-// AC1 기본 서킷: 도감에 같은 서킷이 있으면 그 한국어 이름과 코너 이름을 쓴다
-const AC_WIKI = { monza: 'monza', spa: 'spa', imola: 'imola', ks_silverstone: 'silverstone', ks_brands_hatch: 'brands_hatch', ks_barcelona: 'barcelona',
-  ks_nurburgring: 'nurburgring', ks_laguna_seca: 'laguna_seca', ks_red_bull_ring: 'red_bull_ring', ks_zandvoort: 'zandvoort' };
-const AC_KO = { mugello: '무겔로', magione: '마조네', ks_vallelunga: '발레룽가', ks_nordschleife: '뉘르부르크링 노르트슐라이페', ks_black_cat_county: '블랙 캣 카운티',
-  ks_highlands: '하이랜즈', 'trento-bondone': '트렌토-본도네', ks_drag: '드래그 스트립', drift: '드리프트 코스', ks_monza66: '몬차 1966' };
-const acParts = id => { const [base, config = ''] = id.slice(3).split('/'); return { base, config }; };
-const prettyId = s => { s = s.replace(/^ks_/, '').replace(/^layout_/, '').replace(/[_-]+/g, ' ').trim(); return s.length <= 3 ? s.toUpperCase() : s[0].toUpperCase() + s.slice(1); };
-/** 코너 이름을 빌려 올 도감 서킷 (AC1은 레이아웃이 도감과 같을 때만). */
-function wikiId(id) {
-  if (!isAc(id)) return id;
-  const { base, config } = acParts(id);
-  return AC_WIKI[base] && (config === '' || /^(layout_)?gp$/.test(config)) ? AC_WIKI[base] : null;
-}
 // 화면에 보이는 이름: 도감(wiki-tracks.js, wiki-cars.js)의 한국어 이름을 쓰고, 도감에 없으면 원래 이름 그대로.
-function trackKo(id, en) {
-  if (isAc(id)) {
-    const { base, config } = acParts(id);
-    const ko = (AC_WIKI[base] && typeof WIKI !== 'undefined' && WIKI[AC_WIKI[base]]?.ko) || AC_KO[base];
-    if (!ko) return NAMES[id] || en || prettyId(base);
-    const lay = config && prettyId(config) !== prettyId(base) ? prettyId(config) : '';
-    return lay ? `${ko} · ${lay}` : ko;
-  }
-  return (typeof WIKI !== 'undefined' && WIKI[id]?.ko) || en || id;
-}
+const trackKo = (id, en) => (typeof WIKI !== 'undefined' && WIKI[id]?.ko) || en || id;
 const carVers = k => CARS[k].ver ?? [[k, '']];
 function carName(id) {
-  if (isAc(id)) return NAMES[id] || prettyId(id.slice(3));
   if (typeof CARS === 'undefined') return id;
   for (const k in CARS) { const v = carVers(k).find(a => a[0] === id); if (v) return CARS[k].ko + (v[1] ? ` · ${v[1]}` : ''); }
   return id;
@@ -220,7 +193,7 @@ function carName(id) {
  * 도감에서 이름 없이 번호로만 부르는 코너는 이름을 붙이지 않는다. 돌려주는 값: Map(n → 이름).
  */
 function cornerNames(track, list) {
-  const w = wikiId(track), t = w && typeof WIKI !== 'undefined' && WIKI[w], out = new Map();
+  const t = typeof WIKI !== 'undefined' && WIKI[track], out = new Map();
   if (!t || !list?.length) return out;
   const pairs = [];
   for (const c of list) for (const k of t.corners) {
@@ -250,7 +223,6 @@ function namesOf(d) {
 const cornerLabel = (n, names) => names?.get(n) ? `${n}번 코너 (${names.get(n)})` : `${n}번 코너`;
 
 function carCls(id) {
-  if (isAc(id)) return '';
   if (typeof CARS === 'undefined') return '';
   for (const k in CARS) if (carVers(k).some(a => a[0] === id)) return CARS[k].cls;
   return '';
@@ -276,14 +248,8 @@ function comboPicker(tSel, cSel, onPick, allLabel) {
     const c = list()[i];
     if (!c) { tSel.innerHTML = cSel.innerHTML = ''; return null; }
     const seen = new Set();
-    const tracks = list().filter(x => !seen.has(x.track) && seen.add(x.track))
-      .map(x => ({ value: x.track, text: trackKo(x.track, x.label.split(' · ')[0]), ac: isAc(x.track) }));
-    // 두 게임 기록이 다 있으면 서킷을 게임별로 묶는다
-    if (tracks.some(t => t.ac) && tracks.some(t => !t.ac)) {
-      const opts = g => g.map(o => `<option value="${esc(o.value)}">${esc(o.text)}</option>`).join('');
-      tSel.innerHTML = `<optgroup label="ACC">${opts(tracks.filter(t => !t.ac))}</optgroup><optgroup label="아세토코르사">${opts(tracks.filter(t => t.ac))}</optgroup>`;
-      tSel.value = c.track;
-    } else fillSelect(tSel, tracks, c.track);
+    fillSelect(tSel, list().filter(x => !seen.has(x.track) && seen.add(x.track))
+      .map(x => ({ value: x.track, text: trackKo(x.track, x.label.split(' · ')[0]) })), c.track);
     fillCars(c.track, i);
     return c;
   }
