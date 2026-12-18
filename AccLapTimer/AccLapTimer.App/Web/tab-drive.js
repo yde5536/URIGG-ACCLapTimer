@@ -127,7 +127,7 @@ tabs.drive = (() => {
       h.goals.map(g => {
         const gap = g.pb != null ? g.pb - g.target : null;
         return { g, cells: [{ v: `${trackKo(g.track, g.trackName)} · ${carName(g.car)}`, cls: 'wrapcell' },
-          gap == null ? { v: '—', cls: 'muted' } : gap <= 0 ? { v: '달성', cls: 'green b' } : { v: `${(gap / 1000).toFixed(3)}초`, cls: 'mono b' },
+          gap == null ? { v: '—', cls: 'muted' } : gap <= 0 ? { v: '달성', cls: 'green b' } : { v: `${(gap / 1000).toFixed(3)}초`, h: `${(gap / 1000).toFixed(3)}<span class="u">초</span>`, cls: 'mono b' },
           { v: lap(g.target), cls: 'mono' }, { v: lap(g.pb), cls: 'mono purple' }] };
       }), row => goCombo(row.g));
     // 자주 달린 조합: 누르면 그 조합의 전체 기록

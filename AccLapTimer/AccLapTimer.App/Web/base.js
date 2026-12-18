@@ -60,11 +60,11 @@ function toast(text) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, 4000);
 }
 
-// 표: cols = [{t: 제목, r: 오른쪽 정렬}], rows = [{cells: [{v, cls}], tag, sel}]
+// 표: cols = [{t: 제목, r: 오른쪽 정렬}], rows = [{cells: [{v, cls, h}], tag, sel}]. h가 있으면 v 대신 그 HTML을 그대로 넣는다
 function table(cols, rows, onClick) {
   const h = cols.map(c => `<th class="${c.r ? 'r' : ''}">${esc(c.t)}</th>`).join('');
   const b = rows.map((row, i) => `<tr data-i="${i}" class="${onClick ? 'click' : ''} ${row.sel ? 'sel' : ''}">` +
-    row.cells.map((c, k) => `<td class="${cols[k].r ? 'r ' : ''}${c.cls || ''}">${esc(c.v)}</td>`).join('') + '</tr>').join('');
+    row.cells.map((c, k) => `<td class="${cols[k].r ? 'r ' : ''}${c.cls || ''}">${c.h ?? esc(c.v)}</td>`).join('') + '</tr>').join('');
   const wrap = document.createElement('div');
   wrap.className = 'tablewrap';
   wrap.innerHTML = `<table><thead><tr>${h}</tr></thead><tbody>${b}</tbody></table>`;
