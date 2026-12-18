@@ -19,7 +19,7 @@ public sealed record AccSnapshot(
     int SectorIndex, int LastSectorMs, bool InPit, bool InPitLane, bool IsValidLap,
     float Position, float X, float Z, float SpeedKmh, float Gas, float Brake,
     string Tyre, string Track, string Car, string Player, int SectorCount, int RacePosition = 0, string Surname = "",
-    AccTelemetry? Tele = null);
+    AccTelemetry? Tele = null, Game Game = Game.Acc, int TyresOut = 0);
 
 /// <summary>
 /// ACC 공유 메모리를 읽기 전용으로 연다.
@@ -53,6 +53,7 @@ public sealed class AccSharedMemory : IDisposable
     }
 
     private Page? _physics, _graphics, _static;
+    private int _outFrames;   // AC1: 바퀴가 트랙 밖으로 나간 채 이어진 읽기 횟수
 
     public bool IsOpen => _physics != null;
 
@@ -94,10 +95,69 @@ public sealed class AccSharedMemory : IDisposable
 
     public void Dispose() => Close();
 
-    public AccSnapshot Read()
+    public AccSnapshot Read(Game game = Game.Acc)
     {
         if (!IsOpen) throw new InvalidOperationException("공유 메모리가 열려 있지 않습니다.");
-        return Parse(_physics!.Read(), _graphics!.Read(), _static!.Read());
+        if (game == Game.Acc) return Parse(_physics!.Read(), _graphics!.Read(), _static!.Read());
+        var s = ParseAc(_physics!.Read(), _graphics!.Read(), _static!.Read());
+        // 한 번 튄 값으로 랩을 무효로 만들지 않게, 두 번 연달아(약 40ms) 나가 있어야 무효로 본다
+        _outFrames = s.TyresOut > AcLayout.TyresOutAllowed ? _outFrames + 1 : 0;
+        return s with { IsValidLap = _outFrames < 2 };
+    }
+
+    /// <summary>AC1 바이트 배열에서 스냅샷을 만든다. 유효 랩은 바퀴 이탈 수로만 판단한다 (연속 여부는 Read가 본다).</summary>
+    public static AccSnapshot ParseAc(byte[] phy, byte[] gfx, byte[] st)
+    {
+        int I(byte[] b, int off) => BinaryPrimitives.ReadInt32LittleEndian(b.AsSpan(off));
+        float F(byte[] b, int off) => BinaryPrimitives.ReadSingleLittleEndian(b.AsSpan(off));
+        float[] F4(byte[] b, int off) => [F(b, off), F(b, off + 4), F(b, off + 8), F(b, off + 12)];
+
+        string track = WStr(st, AccLayout.Static.Track), config = WStr(st, AcLayout.Static.TrackConfiguration);
+        string car = WStr(st, AccLayout.Static.CarModel);
+        int sectors = I(st, AccLayout.Static.SectorCount);
+        int tyresOut = I(phy, AcLayout.Physics.NumberOfTyresOut);
+        float x = F(gfx, AcLayout.Graphics.CarCoordinates), z = F(gfx, AcLayout.Graphics.CarCoordinates + 8);
+        int maxRpm = I(st, AccLayout.Static.MaxRpm);
+        float bb = F(phy, AccLayout.Physics.BrakeBias);
+        // AC1에는 없는 값(보조 장치 단계·랩당 연료·노면·비·게임 델타)은 0으로 둔다
+        var tele = new AccTelemetry(
+            Gear: I(phy, AccLayout.Physics.Gear), Rpm: I(phy, AccLayout.Physics.Rpm), MaxRpm: maxRpm,
+            Fuel: F(phy, AccLayout.Physics.Fuel), MaxFuel: F(st, AccLayout.Static.MaxFuel), FuelPerLap: 0, FuelLaps: 0,
+            TyrePsi: F4(phy, AccLayout.Physics.WheelsPressure), TyreTemp: F4(phy, AccLayout.Physics.TyreCoreTemp),
+            BrakeTemp: F4(phy, AccLayout.Physics.BrakeTemp), BrakeBias: bb > 0 ? Math.Round(bb * 100, 1) : 0,
+            Tc: 0, TcCut: 0, Abs: 0, EngineMap: 0, PitLimiter: I(phy, AccLayout.Physics.PitLimiterOn) != 0,
+            AirTemp: F(phy, AccLayout.Physics.AirTemp), RoadTemp: F(phy, AccLayout.Physics.RoadTemp),
+            Grip: -1, Rain: 0, Flag: I(gfx, AcLayout.Graphics.Flag), Kmh: F(phy, AccLayout.Physics.SpeedKmh),
+            SessionLeftMs: F(gfx, AccLayout.Graphics.SessionTimeLeft), GameDeltaMs: 0, EstimatedMs: 0,
+            LastMs: I(gfx, AccLayout.Graphics.ILastTime), BestMs: I(gfx, AccLayout.Graphics.IBestTime),
+            ActiveCars: I(st, AccLayout.Static.NumCars), X: x, Z: z);
+        return new AccSnapshot(
+            PhysicsPacket: I(phy, AccLayout.Physics.PacketId),
+            GraphicsPacket: I(gfx, AccLayout.Graphics.PacketId),
+            Status: I(gfx, AccLayout.Graphics.Status),
+            Session: I(gfx, AccLayout.Graphics.Session),
+            CompletedLaps: I(gfx, AccLayout.Graphics.CompletedLaps),
+            CurrentTimeMs: I(gfx, AccLayout.Graphics.ICurrentTime),
+            LastTimeMs: I(gfx, AccLayout.Graphics.ILastTime),
+            BestTimeMs: I(gfx, AccLayout.Graphics.IBestTime),
+            SectorIndex: I(gfx, AccLayout.Graphics.CurrentSectorIndex),
+            LastSectorMs: I(gfx, AccLayout.Graphics.LastSectorTime),
+            InPit: I(gfx, AccLayout.Graphics.IsInPit) != 0,
+            InPitLane: I(gfx, AcLayout.Graphics.IsInPitLane) != 0,
+            IsValidLap: tyresOut <= AcLayout.TyresOutAllowed,
+            Position: F(gfx, AccLayout.Graphics.NormalizedCarPosition),
+            X: x, Z: z,
+            SpeedKmh: F(phy, AccLayout.Physics.SpeedKmh),
+            Gas: F(phy, AccLayout.Physics.Gas), Brake: F(phy, AccLayout.Physics.Brake),
+            Tyre: WStr(gfx, AccLayout.Graphics.TyreCompound),
+            Track: track.Length == 0 ? "" : AcLayout.Prefix + track + (config.Length > 0 ? "/" + config : ""),
+            Car: car.Length == 0 ? "" : AcLayout.Prefix + car,
+            Player: string.Join(" ", new[] { WStr(st, AccLayout.Static.PlayerName), WStr(st, AccLayout.Static.PlayerSurname) }
+                .Where(v => v.Length > 0)),
+            SectorCount: sectors is >= 1 and <= 10 ? sectors : 3,
+            RacePosition: I(gfx, AccLayout.Graphics.RacePosition),
+            Surname: WStr(st, AccLayout.Static.PlayerSurname),
+            Tele: tele, Game: Game.Ac, TyresOut: tyresOut);
     }
 
     /// <summary>바이트 배열에서 스냅샷을 만든다. 테스트에서도 같은 함수를 쓴다.</summary>

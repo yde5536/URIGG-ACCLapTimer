@@ -27,6 +27,7 @@ public static class WebData
     public static string Live(LiveState s, bool widget) => J(new
     {
         state = s.State switch { GameState.Live => "live", GameState.Pause => "pause", GameState.Menu => "menu", GameState.Replay => "replay", _ => "wait" },
+        game = s.Game, mode = s.Mode,
         track = s.Track, trackName = Format.Track(s.Track), car = s.Car, session = Format.Session(s.Session), tyre = Format.Tyre(s.Tyre),
         lap = s.LapNumber, cur = s.CurrentMs, valid = s.LapValid, delta = s.DeltaMs is float d ? (int?)Math.Round(d) : null,
         splits = s.Splits ?? [], sectorIndex = s.SectorIndex, pbSectors = s.PbSectors, sessionId = s.SessionId, widget,

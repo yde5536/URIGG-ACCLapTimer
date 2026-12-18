@@ -53,6 +53,7 @@ public sealed class WebApi(AppServices svc, MainWindow win)
         {
             "/api/combos" => WebData.Combos(store),
             "/api/trackcars" => WebData.TrackCars(store, r.Q("track")),
+            "/api/names" => DashJson.S(ContentNames.All),
             "/api/drive" => WebData.Drive(store, r.Q("track"), r.Q("car"), long.TryParse(r.Q("session"), out var sid) ? sid : null),
             "/api/records" => WebData.Records(store, r.Q("track"), r.Q("car"), r.Q("all") == "1"),
             "/api/comparelist" => WebData.CompareList(store, r.Q("track"), r.Q("car"), r.Q("other") == "1"),
@@ -100,6 +101,7 @@ public sealed class WebApi(AppServices svc, MainWindow win)
             pbSound = s.PbSound, purpleSound = s.PurpleSound, autoUpdate = s.AutoUpdate, widget = s.ShowWidget, autoStart,
             update = new { status = u.Status, available = u.Available?.Version.ToString(), busy = u.Busy },
             dashEnabled = s.DashEnabled, port = s.DashPort, lanError = _lanError, lan,
+            gameMode = s.GameMode,
         });
     }
 
@@ -127,6 +129,11 @@ public sealed class WebApi(AppServices svc, MainWindow win)
             case "saveTraces": s.SaveTraces = v.GetBoolean(); svc.Recorder.SaveTraces = s.SaveTraces; break;
             case "alwaysOnTop": s.AlwaysOnTop = v.GetBoolean(); win.Topmost = s.AlwaysOnTop; break;
             case "pbSound": s.PbSound = v.GetBoolean(); break;
+            case "gameMode":
+                var gm = v.GetString();
+                if (gm is not ("auto" or "acc" or "ac")) return "알 수 없는 게임입니다.";
+                s.GameMode = gm; svc.Recorder.GameMode = gm;
+                break;
             case "purpleSound": s.PurpleSound = v.GetBoolean(); break;
             case "autoUpdate": s.AutoUpdate = v.GetBoolean(); break;
             case "widget": win.SetWidget(v.GetBoolean()); return null;

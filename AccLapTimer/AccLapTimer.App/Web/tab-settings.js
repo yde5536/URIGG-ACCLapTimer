@@ -6,6 +6,10 @@ tabs.settings = (() => {
     <div class="panel"><h2>기록 파일</h2>
       <div class="inner mono" id="stDb" style="font-size:13px;word-break:break-all;margin-top:12px"></div>
       <div class="btns pc" style="margin-top:12px"><button class="btn" data-do="changeDb">변경…</button><button class="btn" data-do="openFolder">폴더 열기</button></div></div>
+    <div class="panel gap"><h2>게임</h2>
+      <div class="opt"><div><div class="t">기록할 게임</div><div class="d">아세토코르사(원래 버전)는 시험 중입니다.</div></div>
+        <select id="stGame"><option value="auto">자동 (켜진 게임)</option><option value="acc">ACC</option><option value="ac">아세토코르사</option></select></div>
+    </div>
     <div class="panel gap"><h2>기록과 화면</h2>
       ${opt('saveTraces', '주행 기록 저장', '끄면 새 랩은 비교와 코너 분석을 할 수 없습니다.')}
       ${opt('alwaysOnTop', '항상 위에 표시', '')}
@@ -37,7 +41,7 @@ tabs.settings = (() => {
       <div class="opt" style="margin-top:14px"><div><div class="t" id="stVersion"></div><div class="d" id="stUpdate"></div></div><button class="btn pc" id="stUpdateBtn" data-do="update">업데이트 확인</button></div>
       ${opt('autoUpdate', '자동 업데이트', '')}
     </div>
-    <div class="panel gap"><h2>정보</h2><div class="opt" style="margin-top:14px"><div class="muted">ACC 공유 메모리</div><div id="stConn"></div></div></div>`, true);
+    <div class="panel gap"><h2>정보</h2><div class="opt" style="margin-top:14px"><div class="muted">게임 연결</div><div id="stConn"></div></div></div>`, true);
 
   function opt(name, title, desc, extra = '') {
     return `<div class="opt"><div><div class="t">${title}</div>${desc ? `<div class="d">${desc}</div>` : ''}</div>${extra}
@@ -70,11 +74,15 @@ tabs.settings = (() => {
     }
   }
   for (const b of $$('[data-qr]', el)) b.onclick = () => { qrOpen = qrOpen === b.dataset.qr ? null : b.dataset.qr; showQr(); };
+  const gameSel = $('#stGame', el);
+  gameSel.disabled = !PC;
+  gameSel.onchange = async () => { await set('gameMode', gameSel.value); load(); };
   $('#stPortApply', el).onclick = async () => { await set('port', $('#stPort', el).value); load(); };
 
   async function load() {
     const s = settings = await api('settings');
     $('#stDb', el).textContent = s.dbPath;
+    $('#stGame', el).value = s.gameMode || 'auto';
     for (const i of $$('input[data-set]', el)) {
       const v = s[i.dataset.set];
       i.checked = !!v;
@@ -99,7 +107,8 @@ tabs.settings = (() => {
   }
   function tick() {
     const c = $('#stConn', el), st = live.state;
-    c.textContent = ({ wait: '연결 안 됨 (ACC 대기 중)', menu: '연결됨 · 메뉴', replay: '연결됨 · 리플레이', pause: '연결됨 · 일시정지', live: '연결됨 · 주행 중', off: 'PC 프로그램과 연결 끊김' })[st] || '';
+    const g = gameName();
+    c.textContent = ({ wait: `연결 안 됨 (${g} 대기 중)`, menu: `${g} 연결됨 · 메뉴`, replay: `${g} 연결됨 · 리플레이`, pause: `${g} 연결됨 · 일시정지`, live: `${g} 연결됨 · 주행 중`, off: 'PC 프로그램과 연결 끊김' })[st] || '';
     c.style.color = st === 'wait' || st === 'off' ? C.muted : C.green;
   }
   return { el, load, tick };
