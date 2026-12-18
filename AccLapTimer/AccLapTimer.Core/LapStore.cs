@@ -421,6 +421,34 @@ public sealed class LapStore
     }
 
     /// <summary>목표 랩타임을 정한다. ms가 null이면 지운다.</summary>
+    /// <summary>정해 둔 목표 랩타임 전부.</summary>
+    public List<(string Track, string Car, int Ms)> Targets()
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT track, car_model, ms FROM targets";
+        using var r = cmd.ExecuteReader();
+        var list = new List<(string, string, int)>();
+        while (r.Read()) list.Add((r.GetString(0), r.GetString(1), r.GetInt32(2)));
+        return list;
+    }
+
+    /// <summary>서킷·차량 조합마다 달린 랩 수(아웃·인 랩 제외), 최고(정상 랩), 마지막으로 달린 때.</summary>
+    public List<(string Track, string Car, int Laps, int? BestMs, DateTime LastAt)> ComboStats()
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = $"""
+            SELECT track, car_model, SUM(CASE WHEN is_pit_lap = 0 THEN 1 ELSE 0 END), MIN(CASE WHEN {Clean} THEN lap_time_ms END), MAX(recorded_at)
+            FROM laps GROUP BY track, car_model
+            """;
+        using var r = cmd.ExecuteReader();
+        var list = new List<(string, string, int, int?, DateTime)>();
+        while (r.Read())
+            list.Add((r.GetString(0), r.GetString(1), r.GetInt32(2), r.IsDBNull(3) ? null : r.GetInt32(3), ParseTime(r.GetString(4))));
+        return list;
+    }
+
     public void SetTarget(string track, string car, int? ms)
     {
         using var c = Open();

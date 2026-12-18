@@ -1,7 +1,24 @@
 'use strict';
 // ---------- 주행 ----------
+// 게임을 안 할 때(대기·메뉴·리플레이)는 메인 화면: 지난 세션 요약 · 목표 · 이번 주 연습 · 자주 달린 조합 · 도감 추천.
+// 트랙에 나가면(주행·일시정지) 실시간 화면으로 바뀐다.
 tabs.drive = (() => {
   const el = page('drive', `
+    <div id="dHome" hidden>
+      <div class="empty" id="dHomeEmpty" hidden>아직 기록이 없습니다. ACC를 켜고 주행을 시작하면 자동으로 기록합니다.</div>
+      <div class="panel" id="dLast" hidden>
+        <div class="head"><div><h2>지난 세션</h2><div class="note" id="dLastSub" style="margin-top:4px"></div></div>
+          <div class="btns"><button class="btn sm" id="dLastDay">하루 탭에서 자세히</button><button class="btn sm" id="dLastCmp">이 세션 랩 비교</button></div></div>
+        <div class="row cols4 gap" id="dLastTiles"></div>
+        <div class="sess-note" id="dLastNote" hidden></div>
+        <div id="dNext"></div>
+      </div>
+      <div class="panel gap" id="dGoals" hidden><div class="head"><h2>목표까지</h2></div><div id="dGoalsTbl"></div></div>
+      <div id="dWeekSlot"></div>
+      <div class="panel gap" id="dFav" hidden><div class="head"><h2>자주 달린 조합</h2></div><div class="row cols4 gap favs" id="dFavCards"></div></div>
+      <div class="tipline gap" id="dTip" hidden></div>
+    </div>
+    <div id="dLive">
     <div class="row cols4">
       <div class="card"><div class="label">서킷</div><div class="info-v" id="dTrack">—</div></div>
       <div class="card"><div class="label">차량</div><div class="info-v" id="dCar">—</div></div>
@@ -29,6 +46,7 @@ tabs.drive = (() => {
       <div class="head"><h2 id="dFbTitle">방금 랩</h2><span class="fb-sum" id="dFbSum"></span></div>
       <div id="dFbList"></div>
     </div>
+    </div>
     <div class="panel gap" id="dWeek">
       <div class="head"><h2 id="dWkTitle">이번 주 연습</h2>
         <div class="btns"><button class="btn sm" id="dWkPrev" title="지난주">◀</button><button class="btn sm" id="dWkNext" title="다음 주">▶</button></div></div>
@@ -40,6 +58,12 @@ tabs.drive = (() => {
   const box = $('#dSectors', el);
   box.innerHTML = [1, 2, 3].map(i => `<div class="inner sector"><div class="label">S${i}</div><div class="t">—</div><div class="s"></div><div class="prog"><i></i></div></div>`).join('');
   const sectors = $$('.sector', box);
+  // 이번 주 연습은 메인 화면의 목표 아래로 옮긴다 (실시간 화면에서는 숨김)
+  $('#dWeekSlot', el).append($('#dWeek', el));
+  let home = null, homeMode = null, homeReq = 0;   // homeMode: 지금 메인 화면인지 (null = 아직 모름)
+  $('#dLastDay', el).onclick = () => { const s = home?.last; if (s) tabs.analysis.goDate(s.track, s.car, s.date); };
+  $('#dLastCmp', el).onclick = () => { const s = home?.last; if (s) { tabs.compare.preselect({ id: s.id, track: s.track, car: s.car }); show('compare'); } };
+  const goCombo = c => { choose({ track: c.track, car: c.car }); tabs.records.stale = true; show('records'); };
   let data = null, ctx = null;   // ctx = 지금 보여 주는 서킷·차량·세션
   let wkBack = 0, wkReq = 0;      // 한 주 요약: 몇 주 전을 보는지
   $('#dWkPrev', el).onclick = () => { wkBack++; week(); };
@@ -77,7 +101,61 @@ tabs.drive = (() => {
     box.insertAdjacentHTML('beforeend', '<div class="note">개인 최고 칸은 이 주가 시작되기 전 최고에서 얼마나 줄였는지입니다. 행을 누르면 전체 기록 탭으로 갑니다.</div>');
   }
 
+  /** 메인 화면 채우기. */
+  async function loadHome() {
+    const my = ++homeReq;
+    let h; try { [h] = await Promise.all([api('home'), loadCombos()]); } catch { return; }
+    if (my !== homeReq) return;
+    home = h;
+    const s = h.last;
+    $('#dHomeEmpty', el).hidden = !!s; $('#dLast', el).hidden = !s;
+    if (s) {
+      $('#dLastSub', el).textContent = `${s.when} · ${trackKo(s.track, s.trackName)} · ${carName(s.car)} · ${s.session}`;
+      const pbSub = s.newPb ? '<div class="sub purple b">이 세션에서 새 개인 최고</div>'
+        : s.best != null && s.pb != null ? `<div class="sub">개인 최고 대비 <span class="mono">${delta(s.best - s.pb)}</span></div>` : '';
+      $('#dLastTiles', el).innerHTML = `
+        <div class="card"><div class="label">세션 최고</div><div class="tile-v purple">${lap(s.best)}</div>${pbSub}</div>
+        <div class="card"><div class="label">${s.topN > 1 ? `빠른 ${s.topN}랩 평균` : '빠른 랩 평균'}</div><div class="tile-v">${s.topN > 1 ? lap(s.top5) : '—'}</div>${s.topN > 1 ? '' : '<div class="sub">유효 랩 2개부터</div>'}</div>
+        <div class="card"><div class="label">유효 랩 / 달린 랩</div><div class="tile-v">${s.clean} <span class="dim" style="font-size:15px">/ ${s.laps}</span></div>
+          ${s.aborts ? `<div class="sub">다시 시작 ${s.aborts}번</div>` : ''}</div>
+        <div class="card"><div class="label">개인 최고</div><div class="tile-v">${lap(s.pb)}</div><div class="sub">${s.pbWhen || ''}</div></div>`;
+      const note = $('#dLastNote', el); note.hidden = !s.note; note.textContent = s.note || '';
+      // 다음엔 여기: 이 세션에서 시간을 가장 많이 잃은 코너
+      const names = cornerNames(s.track, s.corners);
+      $('#dNext', el).innerHTML = s.lose.length ? `<div class="label" style="margin-top:16px">다음엔 여기</div>` + s.lose.map(g => `
+        <div class="fb-item"><div class="fb-c">${esc(cornerLabel(g.n, names))} <span class="muted">· ${g.left ? '좌' : '우'}</span></div>
+        <div class="fb-t mono b bad">${(g.ms / 1000).toFixed(3)}</div><div class="fb-r muted">이 세션 가장 빠른 랩이 이 코너 최고보다 느렸던 시간</div></div>`).join('') : '';
+    }
+    // 목표까지: 정해 둔 목표마다 개인 최고에서 남은 시간
+    $('#dGoals', el).hidden = !h.goals.length;
+    putTable($('#dGoalsTbl', el), [{ t: '서킷 · 차량' }, { t: '남은 시간', r: 1 }, { t: '목표', r: 1 }, { t: '개인 최고', r: 1 }],
+      h.goals.map(g => {
+        const gap = g.pb != null ? g.pb - g.target : null;
+        return { g, cells: [{ v: `${trackKo(g.track, g.trackName)} · ${carName(g.car)}`, cls: 'wrapcell' },
+          gap == null ? { v: '—', cls: 'muted' } : gap <= 0 ? { v: '달성', cls: 'green b' } : { v: `${(gap / 1000).toFixed(3)}초`, cls: 'mono b' },
+          { v: lap(g.target), cls: 'mono' }, { v: lap(g.pb), cls: 'mono purple' }] };
+      }), row => goCombo(row.g));
+    // 자주 달린 조합: 누르면 그 조합의 전체 기록
+    $('#dFav', el).hidden = !h.favorites.length;
+    $('#dFavCards', el).innerHTML = h.favorites.map((f, i) => `<button class="card fav" data-i="${i}">
+      <div class="label">${esc(trackKo(f.track, f.trackName))}</div><div class="fav-car">${esc(carName(f.car))}</div>
+      <div class="tile-v purple" style="font-size:20px">${lap(f.best)}</div><div class="sub">${f.laps}랩 · 마지막 ${esc(f.when)}</div></button>`).join('');
+    $$('.fav', el).forEach(b => b.onclick = () => goCombo(h.favorites[+b.dataset.i]));
+    // 도감 추천: 아직 안 달려 본 서킷 하나 (날마다 바뀜)
+    const tip = $('#dTip', el);
+    const driven = new Set((combos?.list || []).map(c => c.track));
+    const fresh = typeof WIKI === 'undefined' ? [] : Object.keys(WIKI).filter(k => !driven.has(k));
+    tip.hidden = !fresh.length;
+    if (fresh.length) {
+      const k = fresh[Math.floor(Date.now() / 86400000) % fresh.length];
+      tip.innerHTML = `<span class="muted">아직 안 달려 본 서킷</span> <b>${esc(WIKI[k].ko)}</b> <span class="muted">· ${esc(WIKI[k].one)}</span> <button class="btn sm">도감에서 보기</button>`;
+      $('button', tip).onclick = () => tabs.wiki.goTrack(k);
+    }
+    week();
+  }
+
   async function load() {
+    if (homeMode) return loadHome();
     const q = ctx ? { track: ctx.track, car: ctx.car, session: ctx.sessionId ?? '' } : {};
     try { data = await api('drive', q); } catch { return; }
     if (!ctx && data.track) ctx = { track: data.track, car: data.car, sessionId: data.sessionId, last: true };
@@ -98,7 +176,6 @@ tabs.drive = (() => {
     $('#dLaps', el).hidden = !data.laps.length;
     $('#dLapsEmpty', el).hidden = !!data.laps.length;
     feedback(data.feedback);
-    week();
     tick();
   }
 
@@ -126,6 +203,13 @@ tabs.drive = (() => {
 
   function tick() {
     const s = live, driving = s.state === 'live' || s.state === 'pause';
+    // 트랙에 나가면 실시간 화면, 아니면 메인 화면 (바뀌는 순간 새로 채운다: 세션을 끝내고 나오면 방금 세션 요약)
+    if (homeMode !== !driving) {
+      homeMode = !driving;
+      $('#dHome', el).hidden = !homeMode; $('#dLive', el).hidden = homeMode;
+      if (homeMode) { ctx = null; loadHome(); } else load();
+    }
+    if (homeMode) return;
     if (driving && s.track) {
       if (!ctx || ctx.last || ctx.track !== s.track || ctx.car !== s.car || (s.sessionId != null && ctx.sessionId !== s.sessionId)) {
         ctx = { track: s.track, car: s.car, sessionId: s.sessionId };

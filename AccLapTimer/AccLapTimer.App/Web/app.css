@@ -316,3 +316,10 @@ nav button { flex: none; white-space: nowrap; }
 .goalin > * { flex: none; }
 /* 표 안에서 긴 이름은 줄을 바꾼다 (휴대폰에서 옆 칸 기록이 밀려나지 않게) */
 td.wrapcell { white-space: normal; min-width: 120px; word-break: keep-all; }
+
+/* 주행 탭 메인 화면 */
+.favs .fav { text-align: left; cursor: pointer; font: inherit; color: inherit; border: 1px solid var(--line); }
+.favs .fav:hover { border-color: var(--input); }
+.fav-car { font-weight: 600; margin-top: 4px; word-break: keep-all; }
+.tipline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 14px 16px; border: 1px dashed var(--line); border-radius: 12px; font-size: 14px; }
+.tipline .btn { margin-left: auto; }

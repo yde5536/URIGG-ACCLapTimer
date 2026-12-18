@@ -101,6 +101,44 @@ public class PracticeToolsTests : IDisposable
     }
 
     [Fact]
+    public void Home_SummarizesLastSessionGoalsAndFavorites()
+    {
+        var store = new LapStore(Path.Combine(_dir, "home.db"));
+        var t = DateTime.Now.AddDays(-2);
+        long s1 = store.CreateSession(t, "monza", "a", "PRACTICE");
+        store.InsertLap(L(t.AddMinutes(2), "a", 1, 110000), s1, false);
+        store.InsertLap(L(t.AddMinutes(4), "a", 2, 109000), s1, false);
+        store.InsertLap(L(t.AddMinutes(6), "a", 3, 108500), s1, false);
+        var t2 = DateTime.Now.AddHours(-1);
+        long s2 = store.CreateSession(t2, "spa", "b", "HOTLAP");
+        store.InsertLap(L(t2.AddMinutes(1), "b", 1, 140000, pit: true) with { Track = "spa" }, s2, false);
+        store.InsertLap(L(t2.AddMinutes(3), "b", 2, 138000) with { Track = "spa" }, s2, false);
+        store.InsertLap(L(t2.AddMinutes(5), "b", 3, 137000, valid: false) with { Track = "spa" }, s2, false);
+        store.InsertAbort(new AbortedLap(t2.AddMinutes(6), "spa", "b", "HOTLAP", "p", 4, 40000, null, 1), s2);
+        store.SetNote(s2, "타이어 압 낮춤");
+        store.SetTarget("monza", "a", 108000);
+        store.SetTarget("spa", "b", 139000);
+
+        using var d = JsonDocument.Parse(WebData.Home(store));
+        var last = d.RootElement.GetProperty("last");
+        Assert.Equal(s2, last.GetProperty("id").GetInt64());
+        Assert.Equal((2, 1, 138000, 1), (last.GetProperty("laps").GetInt32(), last.GetProperty("clean").GetInt32(), last.GetProperty("best").GetInt32(), last.GetProperty("aborts").GetInt32()));
+        Assert.True(last.GetProperty("newPb").GetBoolean());   // 이 조합의 첫 세션이라 새 개인 최고
+        Assert.Equal("타이어 압 낮춤", last.GetProperty("note").GetString());
+        Assert.Empty(last.GetProperty("lose").EnumerateArray());   // 주행 기록이 없으면 코너 분석도 없다
+
+        // 목표: 아직 못 이룬 것이 먼저
+        var goals = d.RootElement.GetProperty("goals").EnumerateArray().ToList();
+        Assert.Equal(["monza", "spa"], goals.Select(g => g.GetProperty("track").GetString()));
+        Assert.Equal(108500, goals[0].GetProperty("pb").GetInt32());
+        Assert.Equal(138000, goals[1].GetProperty("pb").GetInt32());
+
+        // 자주 달린 조합: 아웃·인 랩을 뺀 랩 수가 많은 순
+        var fav = d.RootElement.GetProperty("favorites").EnumerateArray().ToList();
+        Assert.Equal([("monza", 3), ("spa", 2)], fav.Select(f => (f.GetProperty("track").GetString(), f.GetProperty("laps").GetInt32())));
+    }
+
+    [Fact]
     public void Week_CountsLapsAndPersonalBestsFromMonday()
     {
         var store = new LapStore(Path.Combine(_dir, "w.db"));

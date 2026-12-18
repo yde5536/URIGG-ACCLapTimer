@@ -183,5 +183,7 @@ tabs.wiki = (() => {
     box.insertAdjacentHTML('beforeend', '<div class="note">행을 누르면 전체 기록 탭에서 그 서킷의 기록을 봅니다.</div>');
   }
   async function load() { await loadCombos(); if (id) mine(id); else if (car) mineCar(car); else list(); }
-  return { el, load };
+  /** 다른 탭(주행 탭 메인 화면의 추천)에서 서킷 하나를 바로 연다. */
+  function goTrack(t) { id = t; car = null; show('wiki'); open(t); }
+  return { el, load, goTrack };
 })();

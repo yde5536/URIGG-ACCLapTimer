@@ -53,6 +53,7 @@ public sealed class WebApi(AppServices svc, MainWindow win)
         {
             "/api/combos" => WebData.Combos(store),
             "/api/trackcars" => WebData.TrackCars(store, r.Q("track")),
+            "/api/home" => WebData.Home(store),
             "/api/drive" => WebData.Drive(store, r.Q("track"), r.Q("car"), long.TryParse(r.Q("session"), out var sid) ? sid : null),
             "/api/records" => WebData.Records(store, r.Q("track"), r.Q("car"), r.Q("all") == "1"),
             "/api/comparelist" => WebData.CompareList(store, r.Q("track"), r.Q("car"), r.Q("other") == "1"),

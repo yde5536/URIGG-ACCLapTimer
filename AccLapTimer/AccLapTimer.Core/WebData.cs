@@ -49,6 +49,67 @@ public static class WebData
     }
 
     /// <summary>
+    /// 주행 탭 메인 화면 (게임을 안 할 때): 지난 세션 요약과 "다음엔 여기"(그 세션에서 시간을 가장 많이 잃은 코너),
+    /// 정해 둔 목표까지 남은 시간, 자주 달린 서킷·차량.
+    /// </summary>
+    public static string Home(LapStore store)
+    {
+        var now = DateTime.Now;
+        object? last = null;
+        if (store.Sessions(null, null).FirstOrDefault() is { } s)
+        {
+            var laps = store.SessionLaps(s.Id);
+            var clean = laps.Where(l => l.IsClean).OrderBy(l => l.LapTimeMs).ToList();
+            var start = laps.Count > 0 ? laps.Min(l => l.RecordedAt) : s.StartedAt;
+            // 개인 최고: 이 세션 전까지의 최고와 비교해 이 세션에서 갈아 치웠는지
+            var allClean = store.Laps(s.Track, s.Car, includeInvalid: false);
+            var before = allClean.Where(l => l.SessionId != s.Id && l.RecordedAt < start).Select(l => (int?)l.LapTimeMs).Min();
+            var pb = allClean.MinBy(l => l.LapTimeMs);
+            // 다음엔 여기: 이 세션의 가장 빠른 랩이 코너마다 이 세션의 그 코너 최고보다 느렸던 만큼 (주행 기록이 있는 유효 랩 2개 이상)
+            var traced = clean.Where(l => l.HasTrace).Select(l => (l.Id, Trace: store.LoadTrace(l.Id))).Where(x => x.Trace != null)
+                .Select(x => (x.Id, Trace: x.Trace!)).ToList();
+            object[] lose = [];
+            object[] corners = [];
+            if (traced.Count >= 2)
+            {
+                var best = traced.First();   // clean이 빠른 순이라 첫째가 가장 빠른 랩
+                lose = [.. Coach.Potential(best.Trace, traced).Where(g => g.GainMs >= 50).OrderByDescending(g => g.GainMs).Take(2)
+                    .Select(g => (object)new { n = g.Corner, left = g.Left, ms = R(g.GainMs, 0) })];
+                corners = [.. Corners.Detect(best.Trace).Select(c => (object)new { n = c.Number, f = R(c.Apex / (double)best.Trace.Points, 4), left = c.Left })];
+            }
+            last = new
+            {
+                id = s.Id, track = s.Track, trackName = Format.Track(s.Track), car = s.Car, session = Format.Session(s.SessionType),
+                date = start.ToString("yyyy-MM-dd"), when = Format.When(start, now),
+                laps = laps.Count(l => !l.IsPit), clean = clean.Count,
+                best = clean.FirstOrDefault()?.LapTimeMs,
+                top5 = clean.Count > 0 ? (int)Math.Round(clean.Take(5).Average(l => l.LapTimeMs)) : (int?)null, topN = Math.Min(5, clean.Count),
+                aborts = store.Aborts(s.Track, s.Car).Count(a => a.SessionId == s.Id),
+                newPb = clean.Count > 0 && (before == null || clean[0].LapTimeMs < before), before,
+                pb = pb?.LapTimeMs, pbWhen = pb == null ? null : Format.When(pb.RecordedAt, now),
+                note = store.Notes([s.Id]).GetValueOrDefault(s.Id),
+                lose, corners,
+            };
+        }
+        var stats = store.ComboStats();
+        var goals = store.Targets().Select(t =>
+        {
+            var st = stats.FirstOrDefault(x => x.Track == t.Track && x.Car == t.Car);
+            return new { track = t.Track, trackName = Format.Track(t.Track), car = t.Car, target = t.Ms, pb = st.BestMs, last = st.LastAt };
+        }).OrderBy(g => g.pb is int p && p <= g.target ? 1 : 0).ThenByDescending(g => g.last).ToList();
+        var favorites = stats.OrderByDescending(x => x.Laps).ThenByDescending(x => x.LastAt).Take(4).Select(x => new
+        {
+            track = x.Track, trackName = Format.Track(x.Track), car = x.Car, laps = x.Laps, best = x.BestMs, when = Format.When(x.LastAt, now),
+        });
+        return J(new
+        {
+            last,
+            goals = goals.Select(g => new { g.track, g.trackName, g.car, g.target, g.pb }),
+            favorites,
+        });
+    }
+
+    /// <summary>
     /// 전체 기록 탭 "차량 전체": 한 서킷에서 타 본 차마다 최고 · 빠른 5랩 평균 · 랩 수 · 마지막으로 달린 날.
     /// 최고가 빠른 차부터, 유효 랩이 없는 차는 맨 뒤.
     /// </summary>
