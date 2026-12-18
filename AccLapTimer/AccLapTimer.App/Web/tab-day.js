@@ -76,7 +76,7 @@ tabs.analysis = (() => {
     if (my !== req) return;
     const t = d.day, td = dayOf(t.date);
     notes = d.notes || {};
-    cur = t.date; runDays = d.dates.filter(x => x.laps > 0).map(x => x.date);
+    cur = t.date; runDays = d.dates.filter(x => x.laps > 0 || x.aborts > 0).map(x => x.date);
     $('#aDate', el).innerHTML = `${td.getFullYear()}년 ${td.getMonth() + 1}월 ${td.getDate()}일 <span class="wd">${WD[td.getDay()]}요일</span>`;
     $('#aNoToday', el).hidden = !d.noToday;
     cal.set(d.dates, t.date);

@@ -356,7 +356,13 @@ public sealed class LapStore
     {
         using var c = Open();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT track, car_model, MAX(recorded_at) m FROM laps GROUP BY track, car_model ORDER BY m DESC";
+        // 다시 시작한 랩만 있는 조합도 넣는다 (완주한 랩 없이 끝난 날도 하루 탭에서 볼 수 있게)
+        cmd.CommandText = """
+            SELECT track, car_model, MAX(m) m FROM (
+                SELECT track, car_model, MAX(recorded_at) m FROM laps GROUP BY track, car_model
+                UNION ALL SELECT track, car_model, MAX(recorded_at) m FROM lap_aborts GROUP BY track, car_model)
+            GROUP BY track, car_model ORDER BY m DESC
+            """;
         using var r = cmd.ExecuteReader();
         var list = new List<(string, string)>();
         while (r.Read()) list.Add((r.GetString(0), r.GetString(1)));
@@ -384,10 +390,12 @@ public sealed class LapStore
                    COUNT(l.id), SUM(CASE WHEN {Clean} THEN 1 ELSE 0 END),
                    MIN(CASE WHEN {Clean} THEN l.lap_time_ms END),
                    AVG(CASE WHEN {Clean} THEN l.lap_time_ms END),
-                   MAX(l.recorded_at)
-            FROM sessions s JOIN laps l ON l.session_id = s.id
+                   IFNULL(MAX(l.recorded_at), s.started_at)
+            FROM sessions s LEFT JOIN laps l ON l.session_id = s.id
             WHERE ($t IS NULL OR s.track=$t) AND ($c IS NULL OR s.car_model=$c)
-            GROUP BY s.id ORDER BY s.started_at DESC, s.id DESC
+            GROUP BY s.id
+            HAVING COUNT(l.id) > 0 OR EXISTS(SELECT 1 FROM lap_aborts a WHERE a.session_id = s.id)
+            ORDER BY s.started_at DESC, s.id DESC
             """;
         cmd.Parameters.AddWithValue("$t", (object?)track ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$c", (object?)car ?? DBNull.Value);
@@ -420,7 +428,6 @@ public sealed class LapStore
         return cmd.ExecuteScalar() is long v ? (int)v : null;
     }
 
-    /// <summary>목표 랩타임을 정한다. ms가 null이면 지운다.</summary>
     /// <summary>정해 둔 목표 랩타임 전부.</summary>
     public List<(string Track, string Car, int Ms)> Targets()
     {
@@ -449,6 +456,7 @@ public sealed class LapStore
         return list;
     }
 
+    /// <summary>목표 랩타임을 정한다. ms가 null이면 지운다.</summary>
     public void SetTarget(string track, string car, int? ms)
     {
         using var c = Open();
@@ -494,6 +502,19 @@ public sealed class LapStore
     }
 
     /// <summary>서킷에서 주행 기록이 있는 모든 차의 랩 (최근 순). 비교 탭에서 다른 차 랩과 비교할 때.</summary>
+    /// <summary>주행 기록이 있는 랩 중 가장 최근 랩의 서킷·차량 (없으면 null).</summary>
+    public (string Track, string Car)? LatestTracedCombo()
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = """
+            SELECT l.track, l.car_model FROM laps l WHERE EXISTS(SELECT 1 FROM lap_traces t WHERE t.lap_id=l.id)
+            ORDER BY l.recorded_at DESC, l.id DESC LIMIT 1
+            """;
+        using var r = cmd.ExecuteReader();
+        return r.Read() ? (r.GetString(0), r.GetString(1)) : null;
+    }
+
     public List<LapRow> LapsWithTraceOnTrack(string track) =>
         QueryLaps("WHERE l.track=$t AND EXISTS(SELECT 1 FROM lap_traces t WHERE t.lap_id=l.id) ORDER BY l.recorded_at DESC, l.id DESC", ("$t", track));
 

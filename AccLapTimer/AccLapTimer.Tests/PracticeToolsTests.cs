@@ -138,6 +138,43 @@ public class PracticeToolsTests : IDisposable
     }
 
     [Fact]
+    public void AbortOnlySession_ShowsInCombosSessionsDayAndHome()
+    {
+        // 핫랩에서 결승선을 지나 트랙을 벗어나고 다시 시작한 뒤 바로 끈 세션: 완주한 랩 없이 다시 시작한 랩만 있다
+        var store = new LapStore(Path.Combine(_dir, "abortonly.db"));
+        var t = DateTime.Now.AddDays(-3);
+        long s1 = store.CreateSession(t, "monza", "a", "PRACTICE");
+        store.InsertLap(L(t.AddMinutes(2), "a", 1, 110000), s1, false);
+        var t2 = DateTime.Now.AddDays(-1);
+        long s2 = store.CreateSession(t2, "imola", "b", "HOTLAP");
+        store.InsertAbort(new AbortedLap(t2.AddMinutes(1), "imola", "b", "HOTLAP", "p", 1, 40000, new OffTrack(0.3f, 1, 2), 1), s2);
+
+        Assert.Equal(("imola", "b"), store.Combos()[0]);
+        var ss = store.Sessions(null, null);
+        Assert.Equal([s2, s1], ss.Select(x => x.Id));
+        Assert.Equal((0, null), (ss[0].Laps, ss[0].BestMs));
+
+        using (var cb = JsonDocument.Parse(WebData.Combos(store)))
+        {
+            var list = cb.RootElement.GetProperty("list").EnumerateArray().ToList();
+            Assert.Equal(JsonValueKind.Null, list[0].GetProperty("best").ValueKind);
+            Assert.Equal(110000, list[1].GetProperty("best").GetInt32());
+        }
+        using (var day = JsonDocument.Parse(WebData.Day(store, "imola", "b")))
+        {
+            var dt = Assert.Single(day.RootElement.GetProperty("dates").EnumerateArray());
+            Assert.Equal((t2.ToString("yyyy-MM-dd"), 0, 1), (dt.GetProperty("date").GetString(), dt.GetProperty("laps").GetInt32(), dt.GetProperty("aborts").GetInt32()));
+            Assert.Single(day.RootElement.GetProperty("aborts").EnumerateArray());   // 날짜를 안 줘도 마지막으로 달린 그날
+        }
+        using (var h = JsonDocument.Parse(WebData.Home(store)))
+        {
+            var last = h.RootElement.GetProperty("last");
+            Assert.Equal(s2, last.GetProperty("id").GetInt64());
+            Assert.Equal((0, 1), (last.GetProperty("laps").GetInt32(), last.GetProperty("aborts").GetInt32()));
+        }
+    }
+
+    [Fact]
     public void Week_CountsLapsAndPersonalBestsFromMonday()
     {
         var store = new LapStore(Path.Combine(_dir, "w.db"));

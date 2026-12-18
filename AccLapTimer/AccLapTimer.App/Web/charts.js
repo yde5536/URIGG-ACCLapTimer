@@ -743,9 +743,10 @@ class Calendar {
     for (let i = 0; i < first.getDay(); i++) cells += '<i></i>';
     for (let d = 1; d <= n; d++) {
       const key = ymd(new Date(m.getFullYear(), m.getMonth(), d)), x = this.days.get(key);
-      const bg = x && x.laps ? `background:rgba(76,154,255,${(0.16 + 0.5 * x.laps / max).toFixed(2)})` : '';
-      const cls = [key === this.sel ? 'sel' : '', key === today ? 'today' : '', x?.laps ? 'run' : ''].join(' ');
-      cells += `<button class="${cls}" data-d="${key}" style="${bg}" ${key > today ? 'disabled' : ''}><b>${d}</b><small>${x?.laps ? x.laps + '랩' : ''}</small></button>`;
+      const on = x && (x.laps || x.aborts);   // 다시 시작한 랩만 있는 날도 달린 날
+      const bg = on ? `background:rgba(76,154,255,${(0.16 + 0.5 * x.laps / max).toFixed(2)})` : '';
+      const cls = [key === this.sel ? 'sel' : '', key === today ? 'today' : '', on ? 'run' : ''].join(' ');
+      cells += `<button class="${cls}" data-d="${key}" style="${bg}" ${key > today ? 'disabled' : ''}><b>${d}</b><small>${x?.laps ? x.laps + '랩' : on ? '재시작' : ''}</small></button>`;
     }
     const nextOff = new Date(m.getFullYear(), m.getMonth() + 1, 1) > new Date();
     this.host.innerHTML = `

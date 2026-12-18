@@ -109,6 +109,7 @@ tabs.drive = (() => {
     home = h;
     const s = h.last;
     $('#dHomeEmpty', el).hidden = !!s; $('#dLast', el).hidden = !s;
+    $('#dLastCmp', el).hidden = !s || s.clean < 2;   // 비교하려면 유효 랩이 두 개는 있어야
     if (s) {
       $('#dLastSub', el).textContent = `${s.when} · ${trackKo(s.track, s.trackName)} · ${carName(s.car)} · ${s.session}`;
       const pbSub = s.newPb ? '<div class="sub purple b">이 세션에서 새 개인 최고</div>'

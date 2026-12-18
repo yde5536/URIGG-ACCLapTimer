@@ -37,20 +37,17 @@ public static class WebData
     public static string Combos(LapStore store)
     {
         var combos = store.Combos();
-        int compare = -1;
-        DateTime latest = DateTime.MinValue;
-        for (int i = 0; i < combos.Count; i++)
-            if (store.LapsWithTrace(combos[i].Track, combos[i].Car).FirstOrDefault() is { } l && l.RecordedAt > latest) { latest = l.RecordedAt; compare = i; }
+        var bests = store.ComboStats().ToDictionary(x => (x.Track, x.Car), x => x.BestMs);
+        int compare = store.LatestTracedCombo() is { } tc ? combos.IndexOf(tc) : -1;
         return J(new
         {
-            list = combos.Select(c => new { track = c.Track, car = c.Car, label = $"{Format.Track(c.Track)} · {c.Car}", best = store.BestLap(c.Track, c.Car)?.LapTimeMs }),
+            list = combos.Select(c => new { track = c.Track, car = c.Car, label = $"{Format.Track(c.Track)} · {c.Car}", best = bests.GetValueOrDefault((c.Track, c.Car)) }),
             compare,
         });
     }
 
     /// <summary>
-    /// 주행 탭 메인 화면 (게임을 안 할 때): 지난 세션 요약과 "다음엔 여기"(그 세션에서 시간을 가장 많이 잃은 코너),
-    /// 정해 둔 목표까지 남은 시간, 자주 달린 서킷·차량.
+    /// 주행 탭 메인 화면 (게임을 안 할 때): 지난 세션 요약, 정해 둔 목표까지 남은 시간, 자주 달린 서킷·차량.
     /// </summary>
     public static string Home(LapStore store)
     {
@@ -382,12 +379,19 @@ public static class WebData
     {
         var now = DateTime.Now;
         var laps = store.Laps(track, car, includeInvalid: true);
-        var dates = laps.GroupBy(l => l.RecordedAt.Date).OrderBy(g => g.Key)
-            .Select(g => new { date = g.Key.ToString("yyyy-MM-dd"), laps = g.Count(l => !l.IsPit), clean = g.Count(l => l.IsClean) }).ToList();
+        var allAborts = store.Aborts(track, car);
+        // 달린 날: 완주한 랩이 없고 다시 시작한 랩만 있는 날도 넣는다
+        var byDay = laps.ToLookup(l => l.RecordedAt.Date);
+        var abDay = allAborts.ToLookup(a => a.RecordedAt.Date);
+        var days = byDay.Select(g => g.Key).Union(abDay.Select(g => g.Key)).OrderBy(d => d).ToList();
+        var dates = days.Select(d => new
+        {
+            date = d.ToString("yyyy-MM-dd"), laps = byDay[d].Count(l => !l.IsPit), clean = byDay[d].Count(l => l.IsClean), aborts = abDay[d].Count(),
+        }).ToList();
         DateTime pick; bool noToday = false;
         if (DateTime.TryParse(date, out var dp)) pick = dp.Date;
-        else if (laps.Any(l => l.RecordedAt.Date == now.Date) || laps.Count == 0) pick = now.Date;
-        else { pick = laps.Max(l => l.RecordedAt).Date; noToday = true; }
+        else if (days.Count == 0 || days[^1] == now.Date) pick = now.Date;
+        else { pick = days[^1]; noToday = true; }
 
         var dayAll = laps.Where(l => l.RecordedAt.Date == pick).ToList();
         var dayRun = dayAll.Where(l => !l.IsPit).ToList();
@@ -415,7 +419,7 @@ public static class WebData
             if (store.LoadTrace(b.Id) is LapTrace bt) map = (b, bt);
         }
         var offs = store.OffTracks(track, car).Where(o => o.At.Date == pick).ToList();
-        var aborts = store.Aborts(track, car).Where(a => a.RecordedAt.Date == pick).ToList();
+        var aborts = allAborts.Where(a => a.RecordedAt.Date == pick).ToList();
         return J(new
         {
             dates, noToday,
