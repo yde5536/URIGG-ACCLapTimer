@@ -10,7 +10,7 @@ public sealed record LiveState(
     GameState State, string Track = "", string Car = "", string Session = "", string Tyre = "",
     int LapNumber = 0, int CurrentMs = 0, int SectorIndex = 0, int[]? Splits = null, bool LapValid = true,
     float? DeltaMs = null, int?[]? PbSectors = null, long? SessionId = null, float Position = 0,
-    int RacePosition = 0, string Driver = "", bool PitLap = false);
+    int RacePosition = 0, string Driver = "", bool PitLap = false, bool Rally = false);
 
 /// <summary>랩 하나가 저장됐을 때 화면에 알려 주는 내용.</summary>
 public sealed record LapSaved(LapRecord Record, long LapId, long SessionId, int? PrevBestMs, bool IsPersonalBest);
@@ -28,6 +28,9 @@ public sealed class Recorder : IDisposable
     private readonly LapStore _store;
     private readonly AccSharedMemory _shm = new();
     private readonly LapTracker _tracker = new();
+    private readonly RallyAdapter _rally;
+    private bool _isRally;          // 아세토코르사 랠리(acr.exe)가 켜져 있다
+    private double _nextGameCheck;
     private readonly Dictionary<int, long> _sessionIds = [];   // 추적기의 세션 번호 → DB 세션 id
     private readonly CancellationTokenSource _cts = new();
     private Thread? _thread;
@@ -40,7 +43,23 @@ public sealed class Recorder : IDisposable
     private LapTrace? _pbTrace;
     private volatile bool _dataChanged;
 
-    public Recorder(LapStore store) => _store = store;
+    public Recorder(LapStore store)
+    {
+        _store = store;
+        _rally = new RallyAdapter(store.RallyLength, store.SetRallyLength);
+    }
+
+    /// <summary>
+    /// 랠리가 켜져 있는지. 공유 메모리 이름이 ACC와 같아서 실행 중인 프로그램으로 가른다.
+    /// ACC_GAME=rally 는 테스트용 (가짜 ACC로 랠리 측정 기록을 재생할 때).
+    /// </summary>
+    private static bool RallyRunning()
+    {
+        if (Environment.GetEnvironmentVariable("ACC_GAME") is { } g) return g == "rally";
+        var ps = Process.GetProcessesByName(Rally.ProcessName);
+        foreach (var p in ps) p.Dispose();
+        return ps.Length > 0;
+    }
 
     public LiveState State => _state;
 
@@ -118,11 +137,25 @@ public sealed class Recorder : IDisposable
                 }
 
                 var snap = _shm.Read();
+                if (now >= _nextGameCheck)
+                {
+                    _nextGameCheck = now + 3;
+                    bool rally = RallyRunning();
+                    if (rally != _isRally)
+                    {
+                        // 게임이 바뀌면 이어 쓰던 랩을 정리한다
+                        Save(_tracker.Flush());
+                        _tracker.Reset();
+                        _isRally = _tracker.RallyMode = rally;
+                    }
+                }
+                if (_isRally) snap = _rally.Convert(snap, now);
 
-                // 2. 게임 종료 감지: packetId가 멈췄는지 (일시정지 중에는 멈추는 게 정상이라 제외)
+                // 2. 게임 종료 감지: packetId가 멈췄는지 (ACC는 일시정지 중에 멈추는 게 정상이라 제외.
+                //    랠리는 일시정지에도 physics가 계속 갱신되므로 둘 다 멈추면 꺼진 것)
                 var ids = (snap.PhysicsPacket, snap.GraphicsPacket);
                 if (ids != lastIds) { lastIds = ids; lastChange = now; }
-                else if (now - lastChange > StaleSeconds && snap.Status != AccLayout.StatusPause)
+                else if (now - lastChange > StaleSeconds && (snap.Status != AccLayout.StatusPause || _isRally))
                 {
                     Save(_tracker.Flush());
                     _tracker.Reset();
@@ -149,7 +182,7 @@ public sealed class Recorder : IDisposable
                     Save(_tracker.Flush());
                     _tracker.Reset();
                     wasLive = false;
-                    _state = new LiveState(snap.Status == AccLayout.StatusReplay ? GameState.Replay : GameState.Menu);
+                    _state = new LiveState(snap.Status == AccLayout.StatusReplay ? GameState.Replay : GameState.Menu, Rally: _isRally);
                     _tele = null;
                     if (!Sleep(500)) break;
                 }
@@ -179,7 +212,7 @@ public sealed class Recorder : IDisposable
             s.Track, s.Car, AccLayout.SessionName(s.Session), s.Tyre,
             s.CompletedLaps + 1, s.CurrentTimeMs, s.SectorIndex, [.. _tracker.CurrentSplits], _tracker.CurrentLapValid,
             delta, _pb?.Sectors, sid == 0 ? null : sid, s.Position,
-            s.RacePosition, s.Surname.Length > 0 ? s.Surname : s.Player, pit);
+            s.RacePosition, s.Surname.Length > 0 ? s.Surname : s.Player, pit, _isRally);
     }
 
     private void LoadPb(string track, string car)
@@ -210,8 +243,15 @@ public sealed class Recorder : IDisposable
             _store.InsertAbort(a, asid);
             LapAborted?.Invoke(a);
         }
-        foreach (var r in records)
+        foreach (var rec in records)
         {
+            var r = rec;
+            // 랠리 첫 완주는 스테이지 길이를 몰라 섹터를 못 쟀다: 주행 기록에서 거리 3등분 지점의 시간으로 구한다
+            if (r.SectorsMs == null && r.Trace != null && Rally.IsRally(r.Track))
+            {
+                int a = (int)Math.Round(r.Trace.TimeAt(1 / 3f)), b = (int)Math.Round(r.Trace.TimeAt(2 / 3f));
+                if (a > 0 && b > a && r.LapTimeMs > b) r = r with { SectorsMs = [a, b - a, r.LapTimeMs - b] };
+            }
             // 세션은 첫 랩이 저장될 때 만든다 (랩 없이 끝난 세션은 남기지 않는다). 시작 시각은 첫 랩이 시작된 때.
             long sid = SessionFor(r.SessionGeneration, r.RecordedAt.AddMilliseconds(-r.LapTimeMs), r.Track, r.Car, r.Session);
             // 신기록 판정은 저장하기 "전"의 최고 기록과 비교해야 한다.

@@ -56,6 +56,7 @@ public static class Format
     /// <summary>ACC 내부 서킷 이름을 보기 좋게. 모르는 이름은 첫 글자만 대문자로.</summary>
     public static string Track(string id) => id switch
     {
+        _ when id.StartsWith(Rally.Prefix) => id[Rally.Prefix.Length..] + " (랠리)",
         "monza" => "Monza", "spa" => "Spa-Francorchamps", "nurburgring" => "Nürburgring", "nurburgring_24h" => "Nürburgring 24h",
         "silverstone" => "Silverstone", "brands_hatch" => "Brands Hatch", "barcelona" => "Barcelona", "hungaroring" => "Hungaroring",
         "misano" => "Misano", "paul_ricard" => "Paul Ricard", "zandvoort" => "Zandvoort", "zolder" => "Zolder",
@@ -101,7 +102,7 @@ public static class Format
     public static string Session(string s) => s switch
     {
         "PRACTICE" => "연습", "QUALIFY" => "예선", "RACE" => "레이스", "HOTLAP" => "핫랩", "TIME_ATTACK" => "타임어택",
-        "HOTSTINT" => "핫스틴트", "HOTLAP_SUPERPOLE" => "슈퍼폴", _ => s,
+        "HOTSTINT" => "핫스틴트", "HOTLAP_SUPERPOLE" => "슈퍼폴", "RALLY" => "스테이지", _ => s,
     };
 
     public static string Tyre(string t) => t switch { "dry_compound" => "드라이", "wet_compound" => "웻", "" => "—", _ => t };

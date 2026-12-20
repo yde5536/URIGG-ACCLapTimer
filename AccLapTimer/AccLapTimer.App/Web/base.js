@@ -183,6 +183,7 @@ async function loadCombos() { combos = await api('combos'); return combos; }
 const trackKo = (id, en) => (typeof WIKI !== 'undefined' && WIKI[id]?.ko) || en || id;
 const carVers = k => CARS[k].ver ?? [[k, '']];
 function carName(id) {
+  if (id?.startsWith('rally:')) return id.slice(6);   // 랠리 차는 게임이 주는 이름 그대로
   if (typeof CARS === 'undefined') return id;
   for (const k in CARS) { const v = carVers(k).find(a => a[0] === id); if (v) return CARS[k].ko + (v[1] ? ` · ${v[1]}` : ''); }
   return id;

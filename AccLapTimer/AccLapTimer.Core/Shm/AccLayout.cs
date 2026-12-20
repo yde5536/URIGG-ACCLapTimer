@@ -52,6 +52,8 @@ public static class AccLayout
         public const int ICurrentTime = 140;      // 현재 랩 진행 시간(ms)
         public const int ILastTime = 144;         // 직전 랩 시간(ms)
         public const int IBestTime = 148;
+        public const int DistanceTraveled = 156; // 세션 시작부터 달린 거리(m). 랠리는 진행률 대신 이걸 쓴다
+        public const int CurrentTimeText = 12;   // wchar[15] 현재 시간 글자 ("04:24.273"). 랠리는 숫자 시간 대신 이것만 준다
         public const int IsInPit = 160;
         public const int CurrentSectorIndex = 164;
         public const int LastSectorTime = 168;
@@ -131,9 +133,12 @@ public static class AccLayout
     /// <summary>랩 기록이 없을 때 ACC가 넣는 값(int 최댓값). 랩타임으로 저장하면 안 된다.</summary>
     public const int InvalidTime = int.MaxValue;
 
+    /// <summary>랠리 스테이지 (게임이 세션 값을 주지 않아서 앱이 붙이는 값).</summary>
+    public const int RallySession = 99;
+
     public static string SessionName(int session) => session switch
     {
         0 => "PRACTICE", 1 => "QUALIFY", 2 => "RACE", 3 => "HOTLAP", 4 => "TIME_ATTACK",
-        5 => "DRIFT", 6 => "DRAG", 7 => "HOTSTINT", 8 => "HOTLAP_SUPERPOLE", _ => "UNKNOWN",
+        5 => "DRIFT", 6 => "DRAG", 7 => "HOTSTINT", 8 => "HOTLAP_SUPERPOLE", RallySession => "RALLY", _ => "UNKNOWN",
     };
 }

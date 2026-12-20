@@ -79,7 +79,7 @@ public sealed class LapTracker
         public int LapNumber; public bool IsValid; public bool IsPit; public List<int> Splits = [];
         public bool Complete; public string Track = "", Car = "", Session = "", Player = "";
         public int SectorCount; public int PrevLastTime; public double Deadline; public int LatestLastTime;
-        public List<TraceSample> Trace = []; public int Generation; public OffTrack? Off;
+        public List<TraceSample> Trace = []; public int Generation; public OffTrack? Off; public bool NormalizeTrace;
     }
 
     private (string, string, string)? _key;   // (서킷, 차량, 세션) — 바뀌면 다른 세션
@@ -104,6 +104,12 @@ public sealed class LapTracker
 
     /// <summary>현재 랩이 지금까지 유효한지 (랩 도중 한 번이라도 무효가 되면 false).</summary>
     public bool CurrentLapValid => _lapValid;
+    /// <summary>
+    /// 랠리: 다시 시작한 시도는 무효가 아니어도 남기고(랠리엔 트랙 이탈 판정이 없다),
+    /// 주행 기록의 진행률을 그 시도에서 결승까지 간 거리로 0~1에 맞춘다 (스테이지 길이를 처음엔 모르기 때문).
+    /// </summary>
+    public bool RallyMode { get; set; }
+
     /// <summary>이번 랩에 피트(차고·피트 레인)를 거쳤는지 (아웃 랩·인 랩).</summary>
     public bool CurrentLapPit => _lapPit;
 
@@ -132,7 +138,7 @@ public sealed class LapTracker
     {
         if (_dropped is not { } d) return;
         _dropped = null;
-        if (!d.Valid && !d.Pit && d.Observed && d.TimeMs >= AbortMinMs && AtStartLine(d.StartPos))
+        if ((!d.Valid || RallyMode) && !d.Pit && d.Observed && d.TimeMs >= AbortMinMs && AtStartLine(d.StartPos))
             _aborted.Add(new AbortedLap(DateTime.Now, d.Track, d.Car, d.Session, d.Player, d.LapNumber, d.TimeMs, d.Off, d.Generation));
     }
 
@@ -204,6 +210,7 @@ public sealed class LapTracker
                 Complete = _observedFromStart, Track = s.Track, Car = s.Car, Session = s.Session, Player = s.Player,
                 SectorCount = s.SectorCount, PrevLastTime = _prevLastTime, Deadline = now + PendingTimeout,
                 LatestLastTime = s.LastTimeMs, Trace = _trace, Generation = SessionGeneration, Off = _off,
+                NormalizeTrace = RallyMode,
             };
             if (s.LastTimeMs != _prevLastTime)
             {
@@ -318,7 +325,7 @@ public sealed class LapTracker
             for (int i = 1; i < cums.Length; i++) sectors[i] = cums[i] - cums[i - 1];
             if (sectors.Any(x => x <= 0)) sectors = null;  // 어긋났다면 틀린 값을 저장하느니 비운다
         }
-        var trace = p.Complete ? LapTrace.Build(p.Trace, lapTimeMs) : null;
+        var trace = p.Complete ? LapTrace.Build(p.NormalizeTrace ? Rally.Normalize(p.Trace, lapTimeMs) : p.Trace, lapTimeMs) : null;
         return new LapRecord(DateTime.Now, p.Track, p.Car, p.Session, p.Player, p.LapNumber, lapTimeMs,
             sectors, p.IsValid, p.IsPit, trace, p.Generation, p.IsValid ? null : p.Off);
     }

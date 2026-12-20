@@ -29,7 +29,7 @@ public static class WebData
         state = s.State switch { GameState.Live => "live", GameState.Pause => "pause", GameState.Menu => "menu", GameState.Replay => "replay", _ => "wait" },
         track = s.Track, trackName = Format.Track(s.Track), car = s.Car, session = Format.Session(s.Session), tyre = Format.Tyre(s.Tyre),
         lap = s.LapNumber, cur = s.CurrentMs, valid = s.LapValid, delta = s.DeltaMs is float d ? (int?)Math.Round(d) : null,
-        splits = s.Splits ?? [], sectorIndex = s.SectorIndex, pbSectors = s.PbSectors, sessionId = s.SessionId, widget,
+        splits = s.Splits ?? [], sectorIndex = s.SectorIndex, pbSectors = s.PbSectors, sessionId = s.SessionId, widget, rally = s.Rally,
     });
 
     /// <summary>서킷·차량 조합 (최근에 달린 것부터).</summary>

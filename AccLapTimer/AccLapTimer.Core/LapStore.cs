@@ -81,6 +81,10 @@ public sealed class LapStore
             z            REAL
         );
         CREATE INDEX IF NOT EXISTS idx_aborts_track_car ON lap_aborts(track, car_model);
+        CREATE TABLE IF NOT EXISTS rally_stages (
+            track    TEXT PRIMARY KEY,
+            length_m REAL NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS lap_offtrack (
             lap_id INTEGER PRIMARY KEY,
             pos    REAL NOT NULL,
@@ -426,6 +430,23 @@ public sealed class LapStore
         cmd.Parameters.AddWithValue("$t", track);
         cmd.Parameters.AddWithValue("$c", car);
         return cmd.ExecuteScalar() is long v ? (int)v : null;
+    }
+
+    /// <summary>랠리 스테이지 길이(m): 출발선부터 결승선까지. 한 번 완주해야 안다.</summary>
+    public float? RallyLength(string track)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT length_m FROM rally_stages WHERE track=$t";
+        cmd.Parameters.AddWithValue("$t", track);
+        return cmd.ExecuteScalar() is double d ? (float)d : null;
+    }
+
+    public void SetRallyLength(string track, float meters)
+    {
+        using var c = Open();
+        Exec(c, "INSERT INTO rally_stages (track, length_m) VALUES ($t, $m) ON CONFLICT(track) DO UPDATE SET length_m = $m",
+            ("$t", track), ("$m", (double)meters));
     }
 
     /// <summary>정해 둔 목표 랩타임 전부.</summary>
