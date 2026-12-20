@@ -133,12 +133,13 @@ public sealed class LapTracker
     /// <summary>
     /// 되돌아간 시도가 정말 버려졌다고 확정한다 (되살릴 시간이 지났거나, 세션이 끝났거나, 새 시도로 바뀌었을 때).
     /// 시간 없이 "다시 시작한 랩"으로 남긴다 (유효였는지도 함께). 아웃 랩(피트를 거친 랩)은 뺀다.
+    /// 레이스는 랩만 다시 시작할 수 없으니, 무효가 아닌데 시간이 되돌아간 건(출발 전 포메이션 랩 등) 남기지 않는다.
     /// </summary>
     private void SettleDropped()
     {
         if (_dropped is not { } d) return;
         _dropped = null;
-        if (!d.Pit && d.Observed && d.TimeMs >= AbortMinMs && AtStartLine(d.StartPos))
+        if (!d.Pit && d.Observed && !(d.Valid && d.Session == "RACE") && d.TimeMs >= AbortMinMs && AtStartLine(d.StartPos))
             _aborted.Add(new AbortedLap(DateTime.Now, d.Track, d.Car, d.Session, d.Player, d.LapNumber, d.TimeMs, d.Off, d.Generation, d.Valid));
     }
 
@@ -176,7 +177,10 @@ public sealed class LapTracker
         bool lapDone = s.CompletedLaps > _prevCompleted;
 
         // 완주 없이 랩 시간만 되돌아갔다: 버린 시도의 무효·섹터·주행 기록을 새 랩에 물려주지 않는다
-        if (!lapDone && s.CurrentTimeMs < _prevCurrentTime - RestartDropMs)
+        // 메뉴로 나가면서 시간이 0이 된 건 다시 시작이 아니다
+        if (!lapDone && s.CurrentTimeMs < _prevCurrentTime - RestartDropMs && s.Status == AccLayout.StatusOff)
+            BeginLap(s, observed: false);
+        else if (!lapDone && s.CurrentTimeMs < _prevCurrentTime - RestartDropMs)
         {
             SettleDropped();   // 앞서 되돌아간 시도가 아직 남아 있으면 그건 버려진 것으로 확정
             _dropped = new Dropped(now, _prevCurrentTime, _lapValid, _lapPit, _observedFromStart, _splits, _trace, _off,

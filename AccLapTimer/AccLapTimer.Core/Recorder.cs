@@ -69,7 +69,7 @@ public sealed class Recorder : IDisposable
     /// <summary>주행 기록(도미넌스용)을 모으고 저장할지.</summary>
     public bool SaveTraces { get => _tracker.CollectTrace; set => _tracker.CollectTrace = value; }
 
-    /// <summary>트랙을 벗어난 뒤 다시 시작한 랩이 남겨질 때 (기록 스레드에서 호출된다).</summary>
+    /// <summary>완주하지 않고 다시 시작한 랩이 남겨질 때 (기록 스레드에서 호출된다).</summary>
     public event Action<AbortedLap>? LapAborted;
 
     /// <summary>랩이 저장될 때 (기록 스레드에서 호출된다).</summary>

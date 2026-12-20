@@ -97,7 +97,7 @@ tabs.analysis = (() => {
     trendChart.set(t.laps);
     const bs = [0, 1, 2].map(i => { const v = t.laps.filter(l => l.valid && l.s[i] != null).map(l => l.s[i]); return v.length ? Math.min(...v) : null; });
     const groups = [];
-    // 트랙을 벗어난 뒤 다시 시작한 랩(시간 없음)도 일어난 순서대로 끼운다
+    // 다시 시작한 랩(시간 없음)도 일어난 순서대로 끼운다
     const items = [...t.laps, ...ab.map(a => ({ ...a, abort: true }))].sort((x, y) => x.ts < y.ts ? -1 : x.ts > y.ts ? 1 : 0);
     for (const l of items) {
       const g = groups.at(-1);

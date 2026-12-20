@@ -12,7 +12,7 @@ public sealed record LapRow(
     public int?[] Sectors => [S1, S2, S3];
 }
 
-/// <summary>트랙을 벗어난 뒤 다시 시작한 랩 (랩 시간 없음).</summary>
+/// <summary>완주하지 않고 다시 시작한 랩 (랩 시간 없음). Valid = 트랙을 벗어나지 않았는지.</summary>
 public sealed record AbortRow(long Id, long SessionId, DateTime RecordedAt, int LapNumber, int ReachedMs, OffTrack? Off, string SessionType, bool Valid = false);
 
 public sealed record SessionRow(

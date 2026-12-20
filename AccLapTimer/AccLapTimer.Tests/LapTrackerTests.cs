@@ -15,10 +15,11 @@ public class LapTrackerTests
         public readonly List<LapRecord> Records = [];
 
         public void Feed(int laps = 0, int t = 0, int last = Invalid, int sector = 0, int lastSector = 0,
-            bool valid = true, bool pit = false, float pos = 0, string track = "monza")
+            bool valid = true, bool pit = false, float pos = 0, string track = "monza",
+            string session = "PRACTICE", int status = AccLayout.StatusLive)
         {
             Now += 0.05;
-            Records.AddRange(Tracker.Update(new Sample(AccLayout.StatusLive, "PRACTICE", laps, t, last, sector, lastSector,
+            Records.AddRange(Tracker.Update(new Sample(status, session, laps, t, last, sector, lastSector,
                 pit, valid, track, "car", "p", 3, pos, pos * 1000, 0, 200, 1, 0), Now));
         }
 
@@ -141,6 +142,23 @@ public class LapTrackerTests
         Assert.True(a.IsValid);
         Assert.Null(a.OffTrack);
         Assert.Equal(40000, a.ReachedMs);
+    }
+
+    /// <summary>레이스에서 무효가 아닌데 시간이 되돌아간 것(포메이션 랩 등)과 메뉴로 나가며 0이 된 것은 다시 시작이 아니다. 레이스라도 무효였으면 남긴다.</summary>
+    [Theory]
+    [InlineData("RACE", true, false, 0)]
+    [InlineData("RACE", false, false, 1)]
+    [InlineData("PRACTICE", true, true, 0)]
+    [InlineData("PRACTICE", false, true, 0)]
+    public void Restart_InRaceOrToMenu(string session, bool valid, bool toMenu, int kept)
+    {
+        var d = new Driver();
+        d.Feed(0, 0, session: session);
+        for (int t = 500; t <= 40000; t += 500) d.Feed(0, t, valid: valid || t < 20000, pos: t / 108000f, session: session);
+        if (toMenu) d.Feed(0, 0, pos: 0.37f, session: session, status: AccLayout.StatusOff);
+        else for (int t = 0; t <= 15000; t += 500) d.Feed(0, t, pos: t / 108000f, session: session);
+        d.Tracker.Flush();
+        Assert.Equal(kept, d.Tracker.TakeAborted().Count);
     }
 
     /// <summary>아웃 랩, 잠깐 튄 시간은 다시 시작한 랩으로 남기지 않는다.</summary>
