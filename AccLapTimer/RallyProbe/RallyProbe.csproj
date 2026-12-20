@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 아세토코르사 랠리 측정 프로그램: 게임 공유 메모리를 읽기만 해서 파일로 남긴다. 앱과 따로 돈다 (설치 파일에 안 들어감). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>RallyProbe</AssemblyName>
+  </PropertyGroup>
+
+</Project>
