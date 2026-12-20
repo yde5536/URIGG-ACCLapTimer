@@ -87,11 +87,11 @@ function lapCells(l, bestMs, bestSectors) {
     { v: l.status, cls: !l.valid ? 'bad' : l.pit ? 'muted' : isBest ? 'purple' : 'muted' },
   ];
 }
-// 완주하지 않고 다시 시작한 랩: 시간은 없고 했다는 표시만 (트랙을 벗어났으면 무효)
+// 완주하지 않고 다시 시작한 랩: 랩타임은 없고, 다시 시작하기 전까지 달린 시간만 (트랙을 벗어났으면 무효)
 function abortCells(a) {
   return [
     { v: a.lap, cls: 'dim' },
-    { v: '기록 없음', cls: 'muted' },
+    a.reached ? { h: `${esc(lap(a.reached))}<span class="u">까지</span>`, cls: 'mono muted' } : { v: '기록 없음', cls: 'muted' },
     { v: '—', cls: 'muted' }, { v: '—', cls: 'muted' }, { v: '—', cls: 'muted' },
     { v: '—', cls: 'muted' },
     a.valid ? { v: '다시 시작', cls: 'muted' } : { v: '무효 · 다시 시작', cls: 'bad' },
