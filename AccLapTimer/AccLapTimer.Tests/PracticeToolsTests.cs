@@ -76,6 +76,48 @@ public class PracticeToolsTests : IDisposable
         Assert.Empty(store.Aborts("monza", "car"));
     }
 
+    /// <summary>벗어나지 않고 다시 시작한 랩은 유효로 남고, 주행 탭 세션 표에도 나온다.</summary>
+    [Fact]
+    public void ValidRestart_IsKeptAndShownInDrive()
+    {
+        var store = new LapStore(Path.Combine(_dir, "vr.db"));
+        var now = DateTime.Now;
+        long sid = store.CreateSession(now.AddMinutes(-5), "monza", "car", "HOTLAP");
+        store.InsertLap(L(now.AddMinutes(-3), "car", 1, 108000), sid, false);
+        store.InsertAbort(new AbortedLap(now.AddMinutes(-2), "monza", "car", "HOTLAP", "p", 2, 50000, new OffTrack(0.42f, 10, 20), 1), sid);
+        store.InsertAbort(new AbortedLap(now.AddMinutes(-1), "monza", "car", "HOTLAP", "p", 2, 30000, null, 1, IsValid: true), sid);
+        Assert.Equal([false, true], store.Aborts("monza", "car").Select(a => a.Valid));
+        using var drive = JsonDocument.Parse(WebData.Drive(store, "monza", "car", sid));
+        var ab = drive.RootElement.GetProperty("aborts").EnumerateArray().ToList();
+        Assert.Equal(2, ab.Count);
+        Assert.Equal([false, true], ab.Select(a => a.GetProperty("valid").GetBoolean()));
+        Assert.Equal(1, drive.RootElement.GetProperty("laps").GetArrayLength());
+        using var other = JsonDocument.Parse(WebData.Drive(store, "monza", "car", sid + 1));
+        Assert.Equal(0, other.RootElement.GetProperty("aborts").GetArrayLength());
+    }
+
+    /// <summary>예전 DB의 다시 시작한 랩: ACC는 무효였던 것만 남겼으니 무효로, 랠리는 유효로 읽는다.</summary>
+    [Fact]
+    public void OldAborts_MigrateValidity()
+    {
+        string path = Path.Combine(_dir, "old.db");
+        var store = new LapStore(path);
+        var now = DateTime.Now;
+        long sid = store.CreateSession(now, "monza", "car", "HOTLAP");
+        store.InsertAbort(new AbortedLap(now, "monza", "car", "HOTLAP", "p", 2, 50000, null, 1), sid);
+        store.InsertAbort(new AbortedLap(now, "rally:s", "rally:c", "RALLY", "p", 1, 50000, null, 1), sid);
+        using (var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "ALTER TABLE lap_aborts DROP COLUMN is_valid";
+            cmd.ExecuteNonQuery();
+        }
+        store = new LapStore(path);
+        Assert.False(Assert.Single(store.Aborts("monza", "car")).Valid);
+        Assert.True(Assert.Single(store.Aborts("rally:s", "rally:c")).Valid);
+    }
+
     [Fact]
     public void TrackCars_ListsEachCarFastestFirst()
     {

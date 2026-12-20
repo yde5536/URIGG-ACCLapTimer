@@ -14,7 +14,7 @@ using System.Text;
 using AccLapTimer.Core.Shm;
 
 int laps = 4; double speed = 25; bool cumulative = false; string track = "monza", car = "ferrari_296_gt3";
-string? replay = null;
+string? replay = null; bool restarts = false;
 for (int i = 0; i < args.Length; i++)
 {
     switch (args[i])
@@ -24,6 +24,7 @@ for (int i = 0; i < args.Length; i++)
         case "--cumulative-sectors": cumulative = true; break;
         case "--track": track = args[++i]; break;
         case "--car": car = args[++i]; break;
+        case "--restarts": restarts = true; break;   // 랩 2는 유효인 채로, 랩 3은 무효가 된 뒤 한 번씩 차고로 돌아가 다시 시작
         case "--replay": replay = args[++i]; break;   // 랠리 측정 프로그램(RallyProbe)의 raw.bin을 그대로 재생 (--speed = 배속)
     }
 }
@@ -118,10 +119,21 @@ try
 
         int sector = 0;
         I(gfx, AccLayout.Graphics.CurrentSectorIndex, 0);
+        int stopAt = !restarts ? -1 : lap == 1 ? lapMs * 2 / 5 : lap == 2 && invalidAt.HasValue ? invalidAt.Value + 8000 : -1;
         var sw = Stopwatch.StartNew();
         while (true)
         {
             int t = (int)(sw.Elapsed.TotalMilliseconds * speed);
+            if (stopAt > 0 && t >= stopAt)
+            {
+                Console.WriteLine($"  {t} ms에서 차고로 돌아가 다시 시작");
+                I(gfx, AccLayout.Graphics.ICurrentTime, 0); I(gfx, AccLayout.Graphics.IsValidLap, 1);
+                I(gfx, AccLayout.Graphics.CurrentSectorIndex, 0); F(gfx, AccLayout.Graphics.NormalizedCarPosition, 0);
+                sector = 0; stopAt = -1;
+                Flush();
+                sw.Restart();
+                continue;
+            }
             if (t >= lapMs) break;
             double p = profile.PositionAt(t);
             var (x, z) = path.At(p);

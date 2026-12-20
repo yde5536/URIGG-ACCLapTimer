@@ -1,4 +1,4 @@
-using AccLapTimer.Core;
+﻿using AccLapTimer.Core;
 using AccLapTimer.Core.Shm;
 
 namespace AccLapTimer.Tests;
@@ -124,21 +124,36 @@ public class LapTrackerTests
         Assert.Equal(2, a.LapNumber);
         Assert.Equal(50000, a.ReachedMs);
         Assert.InRange(a.OffTrack!.Position, 0.41f, 0.43f);
+        Assert.False(a.IsValid);
         Assert.Empty(d.Tracker.TakeAborted());   // 한 번 꺼내면 비워진다
     }
 
-    /// <summary>트랙을 벗어나지 않고 다시 시작한 랩, 아웃 랩, 잠깐 튄 시간은 포기한 랩으로 남기지 않는다.</summary>
+    /// <summary>트랙을 벗어나지 않고 다시 시작한 랩도 유효인 채로 남긴다.</summary>
+    [Fact]
+    public void Restart_WithoutOffTrack_IsKeptAsValid()
+    {
+        var d = new Driver();
+        d.Feed(0, 0);
+        for (int t = 500; t <= 40000; t += 500) d.Feed(0, t, pos: t / 108000f);
+        for (int t = 0; t <= 5000; t += 500) d.Feed(0, t, pos: 0.9f + t / 100000f);   // 차고로 돌아가 다시 출발
+        for (int t = 5000; t <= 15000; t += 500) d.Feed(0, t, pos: t / 108000f);
+        var a = Assert.Single(d.Tracker.TakeAborted());
+        Assert.True(a.IsValid);
+        Assert.Null(a.OffTrack);
+        Assert.Equal(40000, a.ReachedMs);
+    }
+
+    /// <summary>아웃 랩, 잠깐 튄 시간은 다시 시작한 랩으로 남기지 않는다.</summary>
     [Theory]
-    [InlineData("valid")]
     [InlineData("outlap")]
     [InlineData("short")]
-    public void Restart_WithoutOffTrack_OrOnOutLap_IsNotKept(string kind)
+    public void Restart_OnOutLap_OrShort_IsNotKept(string kind)
     {
         var d = new Driver();
         d.Feed(0, 0, pit: kind == "outlap");
         int end = kind == "short" ? 2500 : 40000;
         for (int t = 500; t <= end; t += 500)
-            d.Feed(0, t, valid: kind == "valid" || t < 1500, pit: kind == "outlap" && t < 5000, pos: t / 108000f);
+            d.Feed(0, t, valid: t < 1500, pit: kind == "outlap" && t < 5000, pos: t / 108000f);
         for (int t = 0; t <= 5000; t += 500) d.Feed(0, t, pos: 0.9f + t / 100000f);   // 차고로 돌아가 다시 출발
         Assert.Empty(d.Tracker.TakeAborted());
     }

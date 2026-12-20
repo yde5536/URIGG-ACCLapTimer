@@ -13,7 +13,7 @@ public sealed record LapRow(
 }
 
 /// <summary>트랙을 벗어난 뒤 다시 시작한 랩 (랩 시간 없음).</summary>
-public sealed record AbortRow(long Id, long SessionId, DateTime RecordedAt, int LapNumber, int ReachedMs, OffTrack? Off, string SessionType);
+public sealed record AbortRow(long Id, long SessionId, DateTime RecordedAt, int LapNumber, int ReachedMs, OffTrack? Off, string SessionType, bool Valid = false);
 
 public sealed record SessionRow(
     long Id, DateTime StartedAt, string Track, string Car, string SessionType,
@@ -175,6 +175,20 @@ public sealed class LapStore
             Exec(c, "CREATE INDEX IF NOT EXISTS idx_laps_session ON laps(session_id)");
         }
 
+        // 1.12 전에는 무효가 된 ACC 랩만 남겼고, 랠리는 모두 유효로 남겼다
+        bool abortValid = false;
+        using (var cmd = c.CreateCommand())
+        {
+            cmd.CommandText = "PRAGMA table_info(lap_aborts)";
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) if (r.GetString(1) == "is_valid") abortValid = true;
+        }
+        if (!abortValid)
+        {
+            Exec(c, "ALTER TABLE lap_aborts ADD COLUMN is_valid INTEGER NOT NULL DEFAULT 0");
+            Exec(c, "UPDATE lap_aborts SET is_valid = 1 WHERE track LIKE 'rally:%'");
+        }
+
         var orphans = new List<(long id, DateTime at, string track, string car, string type)>();
         using (var cmd = c.CreateCommand())
         {
@@ -256,14 +270,14 @@ public sealed class LapStore
         return id;
     }
 
-    /// <summary>트랙을 벗어난 뒤 다시 시작한 랩 하나를 남긴다 (랩 시간 없음).</summary>
+    /// <summary>완주하지 않고 다시 시작한 랩 하나를 남긴다 (랩 시간 없음).</summary>
     public long InsertAbort(AbortedLap a, long sessionId)
     {
         using var c = Open();
         using var cmd = c.CreateCommand();
         cmd.CommandText = """
-            INSERT INTO lap_aborts (session_id, recorded_at, track, car_model, lap_number, reached_ms, pos, x, z)
-            VALUES ($sid,$at,$tr,$car,$n,$ms,$p,$x,$z); SELECT last_insert_rowid();
+            INSERT INTO lap_aborts (session_id, recorded_at, track, car_model, lap_number, reached_ms, pos, x, z, is_valid)
+            VALUES ($sid,$at,$tr,$car,$n,$ms,$p,$x,$z,$v); SELECT last_insert_rowid();
             """;
         cmd.Parameters.AddWithValue("$sid", sessionId);
         cmd.Parameters.AddWithValue("$at", FormatTime(a.RecordedAt));
@@ -271,19 +285,20 @@ public sealed class LapStore
         cmd.Parameters.AddWithValue("$car", a.Car);
         cmd.Parameters.AddWithValue("$n", a.LapNumber);
         cmd.Parameters.AddWithValue("$ms", a.ReachedMs);
+        cmd.Parameters.AddWithValue("$v", a.IsValid ? 1 : 0);
         cmd.Parameters.AddWithValue("$p", a.OffTrack is { } o1 ? (object)(double)o1.Position : DBNull.Value);
         cmd.Parameters.AddWithValue("$x", a.OffTrack is { } o2 ? (object)(double)o2.X : DBNull.Value);
         cmd.Parameters.AddWithValue("$z", a.OffTrack is { } o3 ? (object)(double)o3.Z : DBNull.Value);
         return (long)cmd.ExecuteScalar()!;
     }
 
-    /// <summary>이 서킷·차량에서 트랙을 벗어난 뒤 다시 시작한 랩들 (오래된 것부터).</summary>
+    /// <summary>이 서킷·차량에서 완주하지 않고 다시 시작한 랩들 (오래된 것부터).</summary>
     public List<AbortRow> Aborts(string track, string car)
     {
         using var c = Open();
         using var cmd = c.CreateCommand();
         cmd.CommandText = """
-            SELECT a.id, a.session_id, a.recorded_at, a.lap_number, a.reached_ms, a.pos, a.x, a.z, IFNULL(s.session_type,'')
+            SELECT a.id, a.session_id, a.recorded_at, a.lap_number, a.reached_ms, a.pos, a.x, a.z, IFNULL(s.session_type,''), a.is_valid
             FROM lap_aborts a LEFT JOIN sessions s ON s.id = a.session_id
             WHERE a.track=$t AND a.car_model=$c ORDER BY a.recorded_at, a.id
             """;
@@ -293,7 +308,7 @@ public sealed class LapStore
         var list = new List<AbortRow>();
         while (r.Read())
             list.Add(new AbortRow(r.GetInt64(0), r.GetInt64(1), ParseTime(r.GetString(2)), r.IsDBNull(3) ? 0 : r.GetInt32(3), r.GetInt32(4),
-                r.IsDBNull(5) ? null : new OffTrack((float)r.GetDouble(5), (float)r.GetDouble(6), (float)r.GetDouble(7)), r.GetString(8)));
+                r.IsDBNull(5) ? null : new OffTrack((float)r.GetDouble(5), (float)r.GetDouble(6), (float)r.GetDouble(7)), r.GetString(8), r.GetInt32(9) != 0));
         return list;
     }
 

@@ -87,14 +87,14 @@ function lapCells(l, bestMs, bestSectors) {
     { v: l.status, cls: !l.valid ? 'bad' : l.pit ? 'muted' : isBest ? 'purple' : 'muted' },
   ];
 }
-// 트랙을 벗어난 뒤 완주하지 않고 다시 시작한 랩: 시간은 없고 했다는 표시만
+// 완주하지 않고 다시 시작한 랩: 시간은 없고 했다는 표시만 (트랙을 벗어났으면 무효)
 function abortCells(a) {
   return [
     { v: a.lap, cls: 'dim' },
     { v: '기록 없음', cls: 'muted' },
     { v: '—', cls: 'muted' }, { v: '—', cls: 'muted' }, { v: '—', cls: 'muted' },
     { v: '—', cls: 'muted' },
-    { v: '무효 · 다시 시작', cls: 'bad' },
+    a.valid ? { v: '다시 시작', cls: 'muted' } : { v: '무효 · 다시 시작', cls: 'bad' },
   ];
 }
 const LAP_COLS = [{ t: '랩' }, { t: '랩타임', r: 1 }, { t: 'S1', r: 1 }, { t: 'S2', r: 1 }, { t: 'S3', r: 1 }, { t: '최고 대비', r: 1 }, { t: '상태' }];

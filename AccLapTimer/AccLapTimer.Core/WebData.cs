@@ -134,6 +134,7 @@ public static class WebData
         var st = Core.Stats.Summarize(laps);
         var (ideal, mini) = store.Ideal(laps.Where(l => l.IsClean).ToList(), st.IdealMs);
         var best = laps.Where(l => l.IsClean).MinBy(l => l.LapTimeMs);
+        var aborts = sessionId is long sid && track.Length > 0 ? store.Aborts(track, car).Where(a => a.SessionId == sid).ToList() : [];
         return J(new
         {
             track, trackName = track.Length > 0 ? Format.Track(track) : "", car, sessionId, lastSession = title,
@@ -141,9 +142,16 @@ public static class WebData
             target = track.Length > 0 ? store.Target(track, car) : null,
             best = best?.LapTimeMs, bestLap = best?.LapNumber, ideal, idealMini = mini, bestSectors = st.BestSectors,
             laps = laps.Select(l => Lap(l, now)),
+            aborts = aborts.Select(a => AbortJson(a)),
             feedback = laps.Count > 0 ? Feedback(store, laps.MaxBy(l => l.Id)!) : null,
         });
     }
+
+    private static object AbortJson(AbortRow a) => new
+    {
+        sessionId = a.SessionId, at = a.RecordedAt.ToString("yyyy-MM-dd HH:mm"), ts = a.RecordedAt.ToString("yyyy-MM-dd HH:mm:ss"), lap = a.LapNumber, reached = a.ReachedMs,
+        session = Format.Session(a.SessionType), valid = a.Valid,
+    };
 
     /// <summary>
     /// 방금 랩 피드백: 개인 최고(주행 기록이 있는 정상 랩)와 비교해 어느 코너에서 얼마나, 왜 잃었는지.
@@ -309,8 +317,8 @@ public static class WebData
         List<AbortRow>? aborts = null)
     {
         if (map is not { } m) return null;
-        // 트랙을 벗어난 뒤 다시 시작한 랩도 무효 랩으로 센다 (이탈 위치가 있으면 지도에 점으로)
-        aborts ??= [];
+        // 트랙을 벗어난 뒤 다시 시작한 랩도 무효 랩으로 센다 (이탈 위치가 있으면 지도에 점으로). 벗어나지 않고 다시 시작한 랩은 뺀다
+        aborts = aborts?.Where(a => !a.Valid).ToList() ?? [];
         offs = [.. offs.Concat(aborts.Where(a => a.Off != null).Select(a => (0L, a.RecordedAt, a.Off!))).OrderBy(o => o.Item2)];
         invalid += aborts.Count;
         var t = m.Trace;
@@ -439,12 +447,8 @@ public static class WebData
                 brakeSd = c.BrakeSdM is double b ? R(b, 1) : (double?)null, minSd = R(c.MinSpeedSd, 1),
             }),
             offtrack = OffJson(map, offs, dayAll.Count(l => !l.IsValid), track, now, aborts),
-            // 트랙을 벗어난 뒤 다시 시작한 랩 (랩 시간 없음): 세션 표에 "기록 없음"으로 끼워 보여 준다
-            aborts = aborts.Select(a => new
-            {
-                sessionId = a.SessionId, at = a.RecordedAt.ToString("yyyy-MM-dd HH:mm"), ts = a.RecordedAt.ToString("yyyy-MM-dd HH:mm:ss"), lap = a.LapNumber, reached = a.ReachedMs,
-                session = Format.Session(a.SessionType),
-            }),
+            // 다시 시작한 랩 (랩 시간 없음): 세션 표에 "기록 없음"으로 끼워 보여 준다
+            aborts = aborts.Select(a => AbortJson(a)),
             notes = store.Notes(dayAll.Where(l => l.SessionId != null).Select(l => l.SessionId!.Value)).ToDictionary(k => k.Key.ToString(), k => k.Value),
         });
     }

@@ -168,9 +168,12 @@ tabs.drive = (() => {
       $('#dGoalSub', el).innerHTML = g == null ? '' : g <= 0 ? '<span class="green">개인 최고로 달성</span>' : `개인 최고에서 <span class="mono">${(g / 1000).toFixed(3)}</span>초 남음`;
     }
     $('#dLapsTitle', el).textContent = data.lastSession && ctx?.last ? `지난 세션 랩 · ${data.lastSession}` : '이번 세션 랩';
-    putTable($('#dLaps', el), LAP_COLS, data.laps.map(l => ({ cells: lapCells(l, data.best, data.bestSectors) })));
-    $('#dLaps', el).hidden = !data.laps.length;
-    $('#dLapsEmpty', el).hidden = !!data.laps.length;
+    // 다시 시작한 랩(시간 없음)도 일어난 순서대로 끼운다 (최근이 위)
+    const rows = [...data.laps, ...(data.aborts || []).map(a => ({ ...a, abort: true }))]
+      .sort((a, b) => b.ts < a.ts ? -1 : b.ts > a.ts ? 1 : (b.lap || 0) - (a.lap || 0));
+    putTable($('#dLaps', el), LAP_COLS, rows.map(l => ({ cells: l.abort ? abortCells(l) : lapCells(l, data.best, data.bestSectors) })));
+    $('#dLaps', el).hidden = !rows.length;
+    $('#dLapsEmpty', el).hidden = !!rows.length;
     feedback(data.feedback);
     tick();
   }
