@@ -27,6 +27,21 @@ public class OffAndConditionTests : IDisposable
         return Coach.WhyOff(offs, good, ranges, shape);
     }
 
+    /// <summary>브레이크를 밟기 전에 벗어났으면, 벗어난 뒤에 밟은 곳이 아니라 벗어난 곳까지만 늦은 것으로 센다.</summary>
+    [Fact]
+    public void WhyOff_IgnoresBrakingAfterGoingOff()
+    {
+        var shape = Good[0];
+        var corners = Corners.Detect(shape);
+        double step = Corners.LengthM(shape) / shape.Points;
+        int brake = Enumerable.Range(0, corners[1].Apex).Last(i => shape.Brake[i] < 0.05f && shape.Brake[i + 1] >= 0.05f) + 1;
+        float pos = (brake + (int)Math.Round(20 / step)) / (float)shape.Points;
+        var c = Assert.Single(Coach.WhyOff([.. Enumerable.Range(0, 3).Select(_ => (pos, false, (LapTrace?)Rect(80, 10)))], Good, CornerCompare.Compare(shape, shape, corners), shape));
+        var m = System.Text.RegularExpressions.Regex.Match(string.Join(" ", c.Reasons), @"브레이크 (\d+)m 늦음");
+        Assert.True(m.Success);
+        Assert.InRange(int.Parse(m.Groups[1].Value), 14, 26);   // 실제로 밟은 곳은 50m 늦다
+    }
+
     private static LapTrace[] Good => [Rect(80, 60), Rect(81, 60), Rect(80, 58), Rect(79, 60), Rect(80, 62)];
 
     [Fact]

@@ -110,7 +110,7 @@ tabs.compare = (() => {
     const num = (name, get, u, k) => {
       const x = a && get(a), y = b && get(b), c = v => v == null ? { v: '—', cls: 'muted' } : { h: `${v.toFixed(k)}<span class="u">${u}</span>`, cls: 'mono' };
       if (x == null && y == null) return null;
-      const df = x != null && y != null ? +(x - y).toFixed(k) : null;
+      const df = x != null && y != null ? +(x.toFixed(k) - y.toFixed(k)).toFixed(k) : null;   // 보이는 값끼리 뺀다
       return { cells: [{ v: name, cls: 'muted' }, c(x), c(y), { v: df == null ? '—' : df === 0 ? '같음' : `${df > 0 ? '+' : '−'}${Math.abs(df).toFixed(k)}`, cls: df ? 'mono' : 'muted' }] };
     };
     const word = (name, get) => {

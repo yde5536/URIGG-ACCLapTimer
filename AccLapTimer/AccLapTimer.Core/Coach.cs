@@ -159,7 +159,8 @@ public static class Coach
         if (vb.Count >= MinValidLaps && vb.Count * 2 > good.Count)
         {
             double mid = Median(vb);
-            Check(laps.Select(l => Brake(l.T)).OfType<double>().Select(b => (b - mid) * step).ToList(), Sd(vb) * step, 5, m => $"브레이크 {m:0}m 늦음");
+            // 벗어난 뒤에 밟은 브레이크는 까닭이 아니라 결과라서, 벗어난 곳까지 늦은 만큼만 센다
+            Check(laps.Select(l => Brake(l.T) is double b ? Math.Min(b, l.Off) : (double?)null).OfType<double>().Select(b => (b - mid) * step).ToList(), Sd(vb) * step, 5, m => $"브레이크 {m:0}m 늦음");
         }
 
         // 무효가 되기 전까지 가장 느렸던 속도: 같은 구간의 유효 랩과 비교
