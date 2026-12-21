@@ -227,7 +227,7 @@ tabs.drive = (() => {
     time.style.color = driving && !s.valid ? C.invalid : '';
     $('#dHint', el).textContent = ({
       wait: 'ACC를 켜고 주행을 시작하면 자동으로 기록합니다.', menu: '메뉴에 있습니다. 주행을 시작하면 이어서 기록합니다.',
-      replay: '리플레이는 기록하지 않습니다.', pause: '일시정지 중', off: 'PC 프로그램에 연결할 수 없습니다. PC에서 랩타임 기록기가 켜져 있는지 확인하세요.',
+      replay: '리플레이는 기록하지 않습니다.', pause: '일시정지 중', off: 'PC 프로그램에 연결할 수 없습니다. PC에서 URIGG 랩노트가 켜져 있는지 확인하세요.',
     })[s.state] || '';
     const dl = $('#dDelta', el);
     if (driving && s.delta != null) { dl.textContent = delta(s.delta); dl.style.color = s.delta <= 0 ? C.green : C.invalid; $('#dDeltaLabel', el).hidden = false; }

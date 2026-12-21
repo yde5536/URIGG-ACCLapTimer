@@ -189,7 +189,7 @@ public sealed class WebServer : IDisposable
                 || (path.StartsWith("/app/") && (path.EndsWith(".js") || path.EndsWith(".css")));
             if (!keyOk && !open)
             {
-                await Respond(stream, WebResponse.Text(403, "접속 키가 맞지 않습니다. 랩타임 기록기 설정의 주소나 QR 코드로 접속하세요."), token);
+                await Respond(stream, WebResponse.Text(403, "접속 키가 맞지 않습니다. URIGG 랩노트 설정의 주소나 QR 코드로 접속하세요."), token);
                 return;
             }
 

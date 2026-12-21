@@ -2,7 +2,7 @@
 // ---------- 설정 ----------
 tabs.settings = (() => {
   const el = page('settings', `
-    <div class="readonly" id="stRemote" hidden>다른 기기에서는 보기만 할 수 있습니다. 설정을 바꾸려면 PC의 랩타임 기록기 창에서 하세요.</div>
+    <div class="readonly" id="stRemote" hidden>다른 기기에서는 보기만 할 수 있습니다. 설정을 바꾸려면 PC의 URIGG 랩노트 창에서 하세요.</div>
     <div class="panel"><h2>기록 파일</h2>
       <div class="inner mono" id="stDb" style="font-size:13px;word-break:break-all;margin-top:12px"></div>
       <div class="btns pc" style="margin-top:12px"><button class="btn" data-do="changeDb">변경…</button><button class="btn" data-do="openFolder">폴더 열기</button></div></div>

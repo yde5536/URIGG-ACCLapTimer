@@ -1,4 +1,4 @@
-﻿; ACC 랩타임 기록기 설치 파일 (Inno Setup 6)
+﻿; URIGG 랩노트 설치 파일 (Inno Setup 6)
 ; 직접 컴파일하지 말고 scripts\build-installer.ps1 을 쓰세요: 앱을 먼저 게시(publish)하고 버전을 넘겨 줍니다.
 
 #ifndef AppVersion
@@ -8,7 +8,9 @@
   #define PublishDir "..\build\publish"
 #endif
 
-#define AppName "ACC 랩타임 기록기"
+#define AppName "URIGG 랩노트"
+; 1.12.3까지 쓰던 이름. 업데이트할 때 옛 바로 가기를 지우는 데만 쓴다
+#define OldName "ACC 랩타임 기록기"
 #define AppExe "AccLapTimer.exe"
 
 [Setup]
@@ -26,6 +28,8 @@ PrivilegesRequired=lowest
 DefaultDirName={localappdata}\Programs\AccLapTimer
 DisableProgramGroupPage=yes
 DefaultGroupName={#AppName}
+; 예전 이름의 시작 메뉴 폴더를 이어 쓰지 않게 한다
+UsePreviousGroup=no
 OutputDir=..\build
 OutputBaseFilename=AccLapTimer_{#AppVersion}_x64-setup
 SetupIconFile=..\AccLapTimer\AccLapTimer.App\Assets\app.ico
@@ -45,6 +49,11 @@ Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "바탕화면에 바로 가기 만들기"; GroupDescription: "추가 작업:"
+
+[InstallDelete]
+Type: files; Name: "{autoprograms}\{#OldName}\{#OldName}.lnk"
+Type: dirifempty; Name: "{autoprograms}\{#OldName}"
+Type: files; Name: "{autodesktop}\{#OldName}.lnk"; Tasks: desktopicon
 
 [Files]
 Source: "{#PublishDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion

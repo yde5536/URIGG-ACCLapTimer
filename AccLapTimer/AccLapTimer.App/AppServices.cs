@@ -30,7 +30,7 @@ public sealed class AppSettings
 
     // 기본 DB 위치: 문서 폴더. 프로그램 폴더에 두면 업데이트나 이동 때 기록을 잃기 쉽다.
     public static string DefaultDbPath => TestDir != null ? Path.Combine(TestDir, "laps.db") : Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ACC 랩타임 기록기", "laps.db");
+        Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "ACC 랩타임 기록기", "laps.db");   // 앱의 예전 이름. 폴더를 바꾸면 쌓인 기록을 못 찾으므로 그대로 둔다
 
     private static string FilePath => TestDir != null ? Path.Combine(TestDir, "settings.json") : Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AccLapTimer", "settings.json");

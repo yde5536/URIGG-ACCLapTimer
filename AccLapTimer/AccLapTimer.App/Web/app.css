@@ -1,4 +1,4 @@
-/* ACC 랩타임 기록기 앱 화면. 색·크기는 예전 PC 화면(WPF)과 같게 맞췄다. */
+/* URIGG 랩노트 앱 화면. 색·크기는 예전 PC 화면(WPF)과 같게 맞췄다. */
 :root {
   --bg: #0F1113; --header: #13161A; --panel: #16191D; --line: #262A30; --inner: #1B1F24; --input: #333941;
   --ink: #E8EAED; --muted: #A0A6AE; --dim: #8A9099;

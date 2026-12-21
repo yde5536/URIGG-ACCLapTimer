@@ -102,7 +102,7 @@ tabs.records = (() => {
         $('#rGoalF', el).value = t == null ? '' : String(t % 1000).padStart(3, '0');
       }
     }
-    if (t == null) { box.innerHTML = `<div class="note">${PC ? '이 서킷·차량으로 닿고 싶은 랩타임을 적어 두면 개인 최고와 얼마나 남았는지 보여 줍니다. 주행 탭에도 나옵니다.' : '목표 랩타임은 PC의 랩타임 기록기 창에서 정할 수 있습니다.'}</div>`; return; }
+    if (t == null) { box.innerHTML = `<div class="note">${PC ? '이 서킷·차량으로 닿고 싶은 랩타임을 적어 두면 개인 최고와 얼마나 남았는지 보여 줍니다. 주행 탭에도 나옵니다.' : '목표 랩타임은 PC의 URIGG 랩노트 창에서 정할 수 있습니다.'}</div>`; return; }
     const gap = pb == null ? null : pb - t, done = gap != null && gap <= 0;
     const ideal = d.ideal != null && pb != null && !done
       ? (d.ideal <= t ? `이론 최고 ${lap(d.ideal)}로는 이미 닿는 기록입니다. 코너별 최고를 한 랩에 모으면 됩니다.` : `이론 최고 ${lap(d.ideal)}로도 ${((d.ideal - t) / 1000).toFixed(3)}초 모자랍니다. 코너마다 더 줄여야 합니다.`) : '';

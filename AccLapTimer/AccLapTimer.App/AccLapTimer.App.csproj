@@ -12,8 +12,8 @@
     <UseWPF>true</UseWPF>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <AssemblyName>AccLapTimer</AssemblyName>
-    <Product>ACC 랩타임 기록기</Product>
-    <Version>1.12.3</Version>
+    <Product>URIGG 랩노트</Product>
+    <Version>1.12.4</Version>
   </PropertyGroup>
 
   <ItemGroup>

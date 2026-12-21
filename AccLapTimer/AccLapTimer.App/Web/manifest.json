@@ -1,6 +1,6 @@
 {
-  "name": "ACC 랩타임 기록기",
-  "short_name": "랩타임 기록기",
+  "name": "URIGG 랩노트",
+  "short_name": "랩노트",
   "display": "fullscreen",
   "display_override": ["fullscreen", "standalone"],
   "background_color": "#0F1113",

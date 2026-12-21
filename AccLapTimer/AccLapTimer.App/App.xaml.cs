@@ -22,7 +22,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"기록 파일을 열 수 없습니다.\n{ex.Message}", "ACC 랩타임 기록기", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show($"기록 파일을 열 수 없습니다.\n{ex.Message}", "URIGG 랩노트", MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown(1);
             return;
         }

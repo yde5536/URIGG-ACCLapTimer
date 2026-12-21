@@ -83,7 +83,7 @@ topBtn.onclick = () => main.scrollTo({ top: 0, behavior: 'smooth' });
 const wb = $('#widgetBtn');
 wb.hidden = !PC;
 wb.onclick = async () => { await set('widget', !live.widget); };
-if (!KEY) main.innerHTML = '<div class="page"><div class="panel">접속 키가 없습니다. PC의 랩타임 기록기 설정에 있는 주소나 QR 코드로 접속하세요.</div></div>';
+if (!KEY) main.innerHTML = '<div class="page"><div class="panel">접속 키가 없습니다. PC의 URIGG 랩노트 설정에 있는 주소나 QR 코드로 접속하세요.</div></div>';
 else {
   setStatus();
   connect();
