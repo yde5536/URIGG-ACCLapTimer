@@ -135,13 +135,22 @@ public class LapTrackerTests
     {
         var d = new Driver();
         d.Feed(0, 0);
-        for (int t = 500; t <= 40000; t += 500) d.Feed(0, t, pos: t / 108000f);
+        for (int t = 500; t <= 40000; t += 500) d.Feed(0, t, pos: t == 40000 ? 0.9f : t / 108000f);   // 시간보다 위치가 먼저 튄다
         for (int t = 0; t <= 5000; t += 500) d.Feed(0, t, pos: 0.9f + t / 100000f);   // 차고로 돌아가 다시 출발
         for (int t = 5000; t <= 15000; t += 500) d.Feed(0, t, pos: t / 108000f);
         var a = Assert.Single(d.Tracker.TakeAborted());
         Assert.True(a.IsValid);
         Assert.Null(a.OffTrack);
         Assert.Equal(40000, a.ReachedMs);
+
+        // 주행 기록은 출발선부터 순간 이동 직전까지만
+        var tr = a.Trace!;
+        Assert.InRange(tr.Covered, 365, 367);
+        Assert.InRange(tr.Time[200], 21500, 21700);
+        Assert.Equal((0f, 0f), (tr.Gas[tr.Covered], tr.Brake[tr.Covered]));
+        var back = LapTrace.Deserialize(tr.Serialize(), tr.Points, tr.Covered);
+        Assert.Equal(tr.Time, back.Time);
+        Assert.Equal(tr.Speed, back.Speed);
     }
 
     /// <summary>레이스에서 무효가 아닌데 시간이 되돌아간 것(포메이션 랩 등)과 메뉴로 나가며 0이 된 것은 다시 시작이 아니다. 레이스라도 무효였으면 남긴다.</summary>

@@ -128,7 +128,8 @@ public static class Coach
         foreach (var g in offs.GroupBy(o => CornerAt(o.Position, ranges, n) is int k ? chains.First(c => c.Any(r => r.Corner.Number == k)) : null))
         {
             int aborted = g.Count(o => o.Aborted);
-            var laps = g.Where(o => o.Trace?.Points == n).Select(o => (Off: Math.Clamp((int)Math.Round(o.Position * n), 0, n - 1), T: o.Trace!)).ToList();
+            var laps = g.Where(o => o.Trace?.Points == n).Select(o => (Off: Math.Clamp((int)Math.Round(o.Position * n), 0, n - 1), T: o.Trace!))
+                .Where(l => l.Off <= l.T.Covered).ToList();   // 다시 시작한 랩은 벗어난 곳까지 기록이 있어야 비교한다
             if (g.Key is not { } chain) { list.Add(new CornerOff([], g.Count(), aborted, "", laps.Count, [])); continue; }
             double mid = Median(g.Select(o => (double)o.Position * n)), past = (mid - chain[0].Corner.Apex) * step;
             string where = chain.Count > 1 ? $"{chain.MinBy(r => Math.Abs(r.Corner.Apex - mid))!.Corner.Number}번 코너 근처" : past < -10 ? "들어가면서" : past > 10 ? "나오면서" : "코너 가운데";

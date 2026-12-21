@@ -81,6 +81,12 @@ public sealed class LapStore
             z            REAL
         );
         CREATE INDEX IF NOT EXISTS idx_aborts_track_car ON lap_aborts(track, car_model);
+        CREATE TABLE IF NOT EXISTS lap_abort_traces (
+            abort_id INTEGER PRIMARY KEY,
+            points   INTEGER NOT NULL,
+            covered  INTEGER NOT NULL,
+            data     BLOB    NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS lap_offtrack (
             lap_id INTEGER PRIMARY KEY,
             pos    REAL NOT NULL,
@@ -303,9 +309,10 @@ public sealed class LapStore
     }
 
     /// <summary>완주하지 않고 다시 시작한 랩 하나를 남긴다 (랩 시간 없음).</summary>
-    public long InsertAbort(AbortedLap a, long sessionId)
+    public long InsertAbort(AbortedLap a, long sessionId, bool saveTrace = true)
     {
         using var c = Open();
+        using var tx = c.BeginTransaction();
         using var cmd = c.CreateCommand();
         cmd.CommandText = """
             INSERT INTO lap_aborts (session_id, recorded_at, track, car_model, lap_number, reached_ms, pos, x, z, is_valid)
@@ -321,7 +328,23 @@ public sealed class LapStore
         cmd.Parameters.AddWithValue("$p", a.OffTrack is { } o1 ? (object)(double)o1.Position : DBNull.Value);
         cmd.Parameters.AddWithValue("$x", a.OffTrack is { } o2 ? (object)(double)o2.X : DBNull.Value);
         cmd.Parameters.AddWithValue("$z", a.OffTrack is { } o3 ? (object)(double)o3.Z : DBNull.Value);
-        return (long)cmd.ExecuteScalar()!;
+        long id = (long)cmd.ExecuteScalar()!;
+        if (saveTrace && a.Trace is { } t)
+            Exec(c, "INSERT INTO lap_abort_traces (abort_id, points, covered, data) VALUES ($id,$n,$k,$d)",
+                ("$id", id), ("$n", t.Points), ("$k", t.Covered), ("$d", t.Serialize()));
+        tx.Commit();
+        return id;
+    }
+
+    /// <summary>다시 시작한 랩의 주행 기록 (출발선부터 다시 시작하기 직전까지). 1.14.0 전의 랩은 없다.</summary>
+    public LapTrace? LoadAbortTrace(long abortId)
+    {
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT points, covered, data FROM lap_abort_traces WHERE abort_id=$id";
+        cmd.Parameters.AddWithValue("$id", abortId);
+        using var r = cmd.ExecuteReader();
+        return r.Read() ? LapTrace.Deserialize((byte[])r[2], r.GetInt32(0), r.GetInt32(1)) : null;
     }
 
     /// <summary>이 서킷·차량에서 완주하지 않고 다시 시작한 랩들 (오래된 것부터).</summary>
@@ -579,6 +602,7 @@ public sealed class LapStore
         Exec(c, "DELETE FROM lap_offtrack WHERE lap_id IN (SELECT id FROM laps WHERE session_id=$s)", ("$s", sessionId));
         Exec(c, "DELETE FROM lap_conditions WHERE lap_id IN (SELECT id FROM laps WHERE session_id=$s)", ("$s", sessionId));
         Exec(c, "DELETE FROM laps WHERE session_id=$s", ("$s", sessionId));
+        Exec(c, "DELETE FROM lap_abort_traces WHERE abort_id IN (SELECT id FROM lap_aborts WHERE session_id=$s)", ("$s", sessionId));
         Exec(c, "DELETE FROM lap_aborts WHERE session_id=$s", ("$s", sessionId));
         Exec(c, "DELETE FROM sessions WHERE id=$s", ("$s", sessionId));
         Exec(c, "DELETE FROM session_notes WHERE session_id=$s", ("$s", sessionId));

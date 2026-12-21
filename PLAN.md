@@ -52,7 +52,8 @@ ACC 공유 메모리(`Local\acpmf_physics`, `acpmf_graphics`, `acpmf_static`)를
 - [x] 레이스에서 유효인 채 시간이 되돌아간 것, 메뉴로 나가며 0이 된 것은 다시 시작으로 안 셈 (v1.12.1)
 - [x] 다시 시작한 랩에 그때까지 달린 시간 보이기 (v1.12.2)
 - [x] 프로그램 이름을 "URIGG 랩노트"로 (v1.12.4). 보이는 이름만 바꾸고 기록 폴더 · exe · 설치 파일 이름 · AppId · 저장소 주소는 그대로 둠 (자동 업데이트와 기록이 이어지게)
-- [x] 코너별 무효 분석(횟수와 유효 랩과 다른 점, Coach.WhyOff)과 랩마다 조건 저장(lap_conditions, ConditionMeter) (v1.13.0). 다시 시작한 랩은 주행 기록이 없어 횟수에만 들어감
+- [x] 코너별 무효 분석(횟수와 유효 랩과 다른 점, Coach.WhyOff)과 랩마다 조건 저장(lap_conditions, ConditionMeter) (v1.13.0)
+- [x] 다시 시작한 랩의 주행 기록 저장(lap_abort_traces, LapTrace.BuildPartial: 달린 칸까지만)과 무효 분석에 포함 (v1.14.0)
 - [ ] 타이밍 위젯을 대시보드와 같은 HTML 한 벌로 (보류: 전체 화면 게임에서 초점을 뺏을 위험)
 
 ## 버전 규칙

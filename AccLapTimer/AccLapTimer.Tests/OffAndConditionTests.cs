@@ -38,6 +38,41 @@ public class OffAndConditionTests : IDisposable
         Assert.Contains(c.Reasons, r => r.Contains("속도 10 km/h 높음"));
     }
 
+    /// <summary>다시 시작한 랩도 벗어날 때까지의 주행으로 까닭을 찾고, 세션을 지우면 주행 기록도 지워진다.</summary>
+    [Fact]
+    public void AbortTraces_CountTowardReasons()
+    {
+        var shape = Good[0];
+        int off = Corners.Detect(shape)[1].End - 1;
+        float pos = off / (float)shape.Points;
+        LapTrace Partial(LapTrace t) => LapTrace.BuildPartial([.. Enumerable.Range(0, off + 5).Select(i =>
+            new TraceSample(i / (float)t.Points, (int)t.Time[i], t.X[i], t.Z[i], t.Speed[i], t.Gas[i], t.Brake[i]))], (int)t.Time[off + 5])!;
+
+        var store = new LapStore(Path.Combine(_dir, "aborts.db"));
+        var now = DateTime.Now;
+        long sid = store.CreateSession(now.AddHours(-1), "monza", "car", "HOTLAP");
+        for (int i = 0; i < Good.Length; i++)
+            store.InsertLap(new LapRecord(now.AddMinutes(-30 + i), "monza", "car", "HOTLAP", "p", i + 1, Good[i].LapTimeMs, null, true, false, Good[i], 1), sid, true);
+        var bad = new[] { Rect(90, 40), Rect(90, 41), Rect(91, 40) }.Select(Partial).ToArray();
+        Assert.All(bad, b => Assert.InRange(b.Covered, off, off + 6));
+        long id = 0;
+        foreach (var b in bad)
+            id = store.InsertAbort(new AbortedLap(now.AddMinutes(-5), "monza", "car", "HOTLAP", "p", 6, b.LapTimeMs, new OffTrack(pos, 1, 1), 1, false, b), sid);
+        store.InsertAbort(new AbortedLap(now.AddMinutes(-4), "monza", "car", "HOTLAP", "p", 6, 9000, new OffTrack(pos, 1, 1), 1, false, bad[0]), sid, saveTrace: false);
+
+        using (var day = JsonDocument.Parse(WebData.Day(store, "monza", "car")))
+        {
+            var w = Assert.Single(day.RootElement.GetProperty("offtrack").GetProperty("why").EnumerateArray());
+            Assert.Equal((4, 4, 3), (w.GetProperty("count").GetInt32(), w.GetProperty("aborted").GetInt32(), w.GetProperty("traced").GetInt32()));
+            var reasons = w.GetProperty("reasons").EnumerateArray().Select(r => r.GetString()!).ToList();
+            Assert.Contains(reasons, r => r.StartsWith("브레이크") && r.EndsWith("늦음"));
+            Assert.Contains(reasons, r => r.Contains("속도 10 km/h 높음"));
+        }
+        Assert.NotNull(store.LoadAbortTrace(id));
+        store.DeleteSession(sid);
+        Assert.Null(store.LoadAbortTrace(id));
+    }
+
     [Fact]
     public void WhyOff_SaysNothingWithoutEvidence()
     {

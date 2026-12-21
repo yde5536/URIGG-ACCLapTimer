@@ -22,12 +22,13 @@ public sealed record LapRecord(
     LapTrace? Trace, int SessionGeneration, OffTrack? OffTrack = null);
 
 /// <summary>
-/// 완주하지 않고 다시 시작한 랩 (차고로 돌아가기 등). 랩 시간은 없고, 했다는 사실과 이탈 위치만 남긴다.
+/// 완주하지 않고 다시 시작한 랩 (차고로 돌아가기 등). 랩 시간은 없고, 이탈 위치와 그때까지의 주행 기록을 남긴다.
 /// ReachedMs = 다시 시작하기 직전까지 흐른 랩 시간. IsValid = 다시 시작할 때까지 트랙을 벗어나지 않았는지.
 /// </summary>
 public sealed record AbortedLap(
     DateTime RecordedAt, string Track, string Car, string Session, string Player,
-    int LapNumber, int ReachedMs, OffTrack? OffTrack, int SessionGeneration, bool IsValid = false);
+    int LapNumber, int ReachedMs, OffTrack? OffTrack, int SessionGeneration, bool IsValid = false,
+    LapTrace? Trace = null);
 
 /// <summary>랩이 무효가 된 순간의 위치 (트랙 이탈 지점): 진행률과 게임 좌표.</summary>
 public sealed record OffTrack(float Position, float X, float Z);
@@ -134,7 +135,8 @@ public sealed class LapTracker
         if (_dropped is not { } d) return;
         _dropped = null;
         if (!d.Pit && d.Observed && !(d.Valid && d.Session == "RACE") && d.TimeMs >= AbortMinMs && AtStartLine(d.StartPos))
-            _aborted.Add(new AbortedLap(DateTime.Now, d.Track, d.Car, d.Session, d.Player, d.LapNumber, d.TimeMs, d.Off, d.Generation, d.Valid));
+            _aborted.Add(new AbortedLap(DateTime.Now, d.Track, d.Car, d.Session, d.Player, d.LapNumber, d.TimeMs, d.Off, d.Generation, d.Valid,
+                LapTrace.BuildPartial(d.Trace, d.TimeMs)));
     }
 
     public List<LapRecord> Update(Sample s, double now)

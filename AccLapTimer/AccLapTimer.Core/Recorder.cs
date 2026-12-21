@@ -211,7 +211,7 @@ public sealed class Recorder : IDisposable
         foreach (var a in _tracker.TakeAborted())
         {
             long asid = SessionFor(a.SessionGeneration, a.RecordedAt.AddMilliseconds(-a.ReachedMs), a.Track, a.Car, a.Session);
-            _store.InsertAbort(a, asid);
+            _store.InsertAbort(a, asid, SaveTraces);
             LapAborted?.Invoke(a);
         }
         foreach (var r in records)

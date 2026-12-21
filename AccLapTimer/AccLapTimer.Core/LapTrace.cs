@@ -26,9 +26,12 @@ public sealed class LapTrace
     public float[] Brake { get; }
     public int LapTimeMs { get; }
 
-    private LapTrace(int points, int lapTimeMs)
+    /// <summary>실제로 달린 칸 수. 완주한 랩은 Points와 같고, 다시 시작한 랩은 그 앞까지만 (뒤 칸은 마지막 값, 페달은 0).</summary>
+    public int Covered { get; }
+
+    private LapTrace(int points, int lapTimeMs, int covered)
     {
-        Points = points; LapTimeMs = lapTimeMs;
+        Points = points; LapTimeMs = lapTimeMs; Covered = covered;
         Time = new float[points]; X = new float[points]; Z = new float[points];
         Speed = new float[points]; Gas = new float[points]; Brake = new float[points];
     }
@@ -69,9 +72,34 @@ public sealed class LapTrace
         // 트랙의 대부분을 덮어야 비교할 의미가 있다
         if (clean[0].Position > 0.05f || clean[^1].Position < 0.95f) return null;
 
-        var t = new LapTrace(points, lapTimeMs);
+        return Resample(clean, lapTimeMs, points, points);
+    }
+
+    /// <summary>
+    /// 완주하지 않고 다시 시작한 랩의 주행 기록: 출발선부터 다시 시작하기 직전까지. 샘플이 적거나 출발 부분이 없으면 null.
+    /// LapTimeMs에는 그때까지 흐른 시간이 들어간다.
+    /// </summary>
+    public static LapTrace? BuildPartial(IReadOnlyList<TraceSample> raw, int reachedMs, int points = DefaultPoints)
+    {
+        // 출발 직후 남은 0.9대 값은 버린다 (10초 만에 트랙 절반을 갈 수는 없다)
+        var clean = LongestIncreasing(raw
+            .Where(s => s.Position is >= 0 and <= 1 && s.TimeMs >= 0 && s.TimeMs <= reachedMs && !(s.Position > 0.5f && s.TimeMs < 10000))
+            .OrderBy(s => s.TimeMs).ToList());
+        // 차고로 돌아가면 시간보다 위치가 먼저 출발 자리(트랙 뒤쪽)로 튈 수 있다. 그런 순간 이동부터는 이 랩의 주행이 아니다
+        int cut = 1;
+        while (cut < clean.Count && !(clean[cut].Position - clean[cut - 1].Position is var d && d > 0.01f && d * MinLapMs > clean[cut].TimeMs - clean[cut - 1].TimeMs)) cut++;
+        if (cut < clean.Count) clean.RemoveRange(cut, clean.Count - cut);
+        if (clean.Count < 50 || clean[0].Position > 0.05f) return null;
+        return Resample(clean, reachedMs, points, Math.Min(points, (int)(clean[^1].Position * points) + 1));
+    }
+
+    private const float MinLapMs = 30000;   // 어떤 서킷도 이보다 빨리 한 바퀴를 돌 수 없다 (순간 이동 판정)
+
+    private static LapTrace? Resample(List<TraceSample> clean, int lapTimeMs, int points, int covered)
+    {
+        var t = new LapTrace(points, lapTimeMs, covered);
         int j = 0;
-        for (int i = 0; i < points; i++)
+        for (int i = 0; i < covered; i++)
         {
             float p = (float)i / points;
             while (j < clean.Count - 2 && clean[j + 1].Position < p) j++;
@@ -103,7 +131,15 @@ public sealed class LapTrace
             t.Gas[i] = a.Gas + (b.Gas - a.Gas) * k;
             t.Brake[i] = a.Brake + (b.Brake - a.Brake) * k;
         }
+        t.HoldAfterCovered();
         return t.LooksBroken ? null : t;
+    }
+
+    /// <summary>달리지 않은 뒤 칸을 채운다: 위치·속도는 마지막 값, 페달은 0 (밟은 것으로 잘못 읽히지 않게).</summary>
+    private void HoldAfterCovered()
+    {
+        for (int i = Covered; i < Points; i++)
+            (Time[i], X[i], Z[i], Speed[i]) = (LapTimeMs, X[Covered - 1], Z[Covered - 1], Speed[Covered - 1]);
     }
 
     /// <summary>시간순 샘플에서 위치·시간이 모두 늘어나는 가장 긴 부분열.</summary>
@@ -139,7 +175,7 @@ public sealed class LapTrace
         get
         {
             int run = 0;
-            for (int i = 1; i < Points; i++)
+            for (int i = 1; i < Covered; i++)
             {
                 run = Time[i] - Time[i - 1] < 5 ? run + 1 : 0;
                 if (run >= 10) return true;
@@ -148,25 +184,26 @@ public sealed class LapTrace
         }
     }
 
-    /// <summary>DB 저장용 바이트 (float 6개 × 점 수, 리틀 엔디언).</summary>
+    /// <summary>DB 저장용 바이트 (float 6개 × 달린 칸 수, 리틀 엔디언).</summary>
     public byte[] Serialize()
     {
-        var bytes = new byte[Points * Fields * 4 + 4];
+        var bytes = new byte[Covered * Fields * 4 + 4];
         BinaryPrimitives.WriteInt32LittleEndian(bytes, LapTimeMs);
         var arrays = new[] { Time, X, Z, Speed, Gas, Brake };
         int off = 4;
         foreach (var arr in arrays)
-            foreach (var v in arr) { BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(off), v); off += 4; }
+            foreach (var v in arr.AsSpan(0, Covered)) { BinaryPrimitives.WriteSingleLittleEndian(bytes.AsSpan(off), v); off += 4; }
         return bytes;
     }
 
-    public static LapTrace Deserialize(byte[] bytes, int points)
+    public static LapTrace Deserialize(byte[] bytes, int points, int? covered = null)
     {
-        var t = new LapTrace(points, BinaryPrimitives.ReadInt32LittleEndian(bytes));
+        var t = new LapTrace(points, BinaryPrimitives.ReadInt32LittleEndian(bytes), covered ?? points);
         var arrays = new[] { t.Time, t.X, t.Z, t.Speed, t.Gas, t.Brake };
         int off = 4;
         foreach (var arr in arrays)
-            for (int i = 0; i < points; i++) { arr[i] = BinaryPrimitives.ReadSingleLittleEndian(bytes.AsSpan(off)); off += 4; }
+            for (int i = 0; i < t.Covered; i++) { arr[i] = BinaryPrimitives.ReadSingleLittleEndian(bytes.AsSpan(off)); off += 4; }
+        t.HoldAfterCovered();
         return t;
     }
 }

@@ -336,7 +336,8 @@ public static class WebData
         if (map is not { } m) return null;
         // 트랙을 벗어난 뒤 다시 시작한 랩도 무효 랩으로 센다 (이탈 위치가 있으면 지도에 점으로). 벗어나지 않고 다시 시작한 랩은 뺀다
         aborts = aborts.Where(a => !a.Valid).ToList();
-        offs = [.. offs.Concat(aborts.Where(a => a.Off != null).Select(a => (0L, a.RecordedAt, a.Off!))).OrderBy(o => o.Item2)];
+        // 다시 시작한 랩은 번호를 음수로 넣어 완주한 랩과 나눈다
+        offs = [.. offs.Concat(aborts.Where(a => a.Off != null).Select(a => (-a.Id, a.RecordedAt, a.Off!))).OrderBy(o => o.Item2)];
         invalid += aborts.Count;
         var t = m.Trace;
         var corners = Corners.Detect(t);
@@ -348,7 +349,7 @@ public static class WebData
                 int i = Array.FindIndex(t.Time, v => v >= cum);
                 if (i > 0) idx.Add(i);
             }
-        var why = Coach.WhyOff([.. offs.Select(o => (o.Off.Position, o.LapId == 0, o.LapId == 0 ? null : store.LoadTrace(o.LapId)))], valid, ranges, t);
+        var why = Coach.WhyOff([.. offs.Select(o => (o.Off.Position, o.LapId < 0, o.LapId < 0 ? store.LoadAbortTrace(-o.LapId) : store.LoadTrace(o.LapId)))], valid, ranges, t);
         var info = Format.Circuit(track);
         return new
         {
@@ -450,7 +451,7 @@ public static class WebData
         var aborts = allAborts.Where(a => a.RecordedAt.Date == pick).ToList();
         var cond = store.Conditions(dayAll.Select(l => l.Id));
         // 무효 까닭을 견줄 유효 랩: 그날까지의 최근 30랩 (그날 유효 랩이 몇 개 없어도 비교할 수 있게)
-        List<LapTrace> usual = offs.Count == 0 ? [] : [.. tracedRows.Where(l => l.RecordedAt.Date <= pick).Take(30)
+        List<LapTrace> usual = offs.Count == 0 && !aborts.Any(a => a.Off != null) ? [] : [.. tracedRows.Where(l => l.RecordedAt.Date <= pick).Take(30)
             .Select(l => dayTraced.FirstOrDefault(x => x.Row.Id == l.Id).Trace ?? store.LoadTrace(l.Id)).OfType<LapTrace>()];
         return J(new
         {
