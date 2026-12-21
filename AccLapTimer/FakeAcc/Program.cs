@@ -14,7 +14,7 @@ using System.Text;
 using AccLapTimer.Core.Shm;
 
 int laps = 4; double speed = 25; bool cumulative = false; string track = "monza", car = "ferrari_296_gt3";
-string? replay = null; bool restarts = false;
+bool restarts = false;
 for (int i = 0; i < args.Length; i++)
 {
     switch (args[i])
@@ -25,10 +25,8 @@ for (int i = 0; i < args.Length; i++)
         case "--track": track = args[++i]; break;
         case "--car": car = args[++i]; break;
         case "--restarts": restarts = true; break;   // 랩 2는 유효인 채로, 랩 3은 무효가 된 뒤 한 번씩 차고로 돌아가 다시 시작
-        case "--replay": replay = args[++i]; break;   // 랠리 측정 프로그램(RallyProbe)의 raw.bin을 그대로 재생 (--speed = 배속)
     }
 }
-if (replay != null) return Replay.Run(replay, speed);
 
 var phyPage = FakePage.Create(AccLayout.PhysicsName, AccLayout.PhysicsSize);
 var gfxPage = FakePage.Create(AccLayout.GraphicsName, AccLayout.GraphicsSize);
@@ -285,48 +283,5 @@ sealed class TrackPath
         i = Math.Clamp(i, 1, _pts.Count - 1);
         double k = (d - _len[i - 1]) / Math.Max(1e-9, _len[i] - _len[i - 1]);
         return (_pts[i - 1].x + (_pts[i].x - _pts[i - 1].x) * k, _pts[i - 1].z + (_pts[i].z - _pts[i - 1].z) * k);
-    }
-}
-
-/// <summary>
-/// 랠리 측정 프로그램이 남긴 raw.bin(0.05초마다 physics · graphics 페이지 전체)을 같은 간격으로 공유 메모리에 다시 쓴다.
-/// static은 같은 폴더의 마지막 static-N.bin. 기록기는 ACC_GAME=rally 로 켜야 랠리로 읽는다.
-/// </summary>
-static class Replay
-{
-    public static int Run(string path, double speed)
-    {
-        var dir = Path.GetDirectoryName(Path.GetFullPath(path))!;
-        var stFile = Directory.GetFiles(dir, "static-*.bin").OrderBy(f => int.Parse(Path.GetFileNameWithoutExtension(f)[7..])).LastOrDefault();
-        var data = File.ReadAllBytes(path);
-        if (Encoding.ASCII.GetString(data, 0, 8) != "RPROBE01") { Console.Error.WriteLine("raw.bin 형식이 아닙니다."); return 1; }
-        var ph = FakePage.Create(AccLayout.PhysicsName, 4096);
-        var gr = ph == null ? null : FakePage.Create(AccLayout.GraphicsName, 4096);
-        var st = gr == null ? null : FakePage.Create(AccLayout.StaticName, 4096);
-        if (ph == null || gr == null || st == null)
-        {
-            Console.Error.WriteLine("공유 메모리가 이미 있습니다. ACC_SHM_SUFFIX=_test 를 설정하세요.");
-            ph?.Dispose(); gr?.Dispose(); st?.Dispose();
-            return 1;
-        }
-        if (stFile != null) { var b = File.ReadAllBytes(stFile); Array.Copy(b, st.Buffer, Math.Min(b.Length, st.Buffer.Length)); st.Write(); }
-        var clock = Stopwatch.StartNew();
-        int o = 8, n = 0;
-        while (o < data.Length)
-        {
-            double t = BitConverter.ToDouble(data, o); o += 8;
-            int pl = BitConverter.ToInt32(data, o); o += 4;
-            Array.Copy(data, o, ph.Buffer, 0, Math.Min(pl, 4096)); o += pl;
-            int gl = BitConverter.ToInt32(data, o); o += 4;
-            Array.Copy(data, o, gr.Buffer, 0, Math.Min(gl, 4096)); o += gl;
-            double wait = t / speed - clock.Elapsed.TotalSeconds;
-            if (wait > 0) Thread.Sleep(TimeSpan.FromSeconds(wait));
-            ph.Write(); gr.Write();
-            if (++n % 200 == 0) Console.WriteLine($"재생 {t:0}초 / 시간 글자 {AccSharedMemory.WStr(gr.Buffer, AccLayout.Graphics.CurrentTimeText, 15)}");
-        }
-        Console.WriteLine("재생 끝 (3초 뒤 종료)");
-        Thread.Sleep(3000);
-        ph.Dispose(); gr.Dispose(); st.Dispose();
-        return 0;
     }
 }

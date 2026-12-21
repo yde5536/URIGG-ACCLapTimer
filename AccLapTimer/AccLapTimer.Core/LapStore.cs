@@ -81,10 +81,6 @@ public sealed class LapStore
             z            REAL
         );
         CREATE INDEX IF NOT EXISTS idx_aborts_track_car ON lap_aborts(track, car_model);
-        CREATE TABLE IF NOT EXISTS rally_stages (
-            track    TEXT PRIMARY KEY,
-            length_m REAL NOT NULL
-        );
         CREATE TABLE IF NOT EXISTS lap_offtrack (
             lap_id INTEGER PRIMARY KEY,
             pos    REAL NOT NULL,
@@ -175,7 +171,7 @@ public sealed class LapStore
             Exec(c, "CREATE INDEX IF NOT EXISTS idx_laps_session ON laps(session_id)");
         }
 
-        // 1.12 전에는 무효가 된 ACC 랩만 남겼고, 랠리는 모두 유효로 남겼다
+        // 1.12 전에는 무효가 된 랩만 남겼다
         bool abortValid = false;
         using (var cmd = c.CreateCommand())
         {
@@ -186,7 +182,6 @@ public sealed class LapStore
         if (!abortValid)
         {
             Exec(c, "ALTER TABLE lap_aborts ADD COLUMN is_valid INTEGER NOT NULL DEFAULT 0");
-            Exec(c, "UPDATE lap_aborts SET is_valid = 1 WHERE track LIKE 'rally:%'");
         }
 
         var orphans = new List<(long id, DateTime at, string track, string car, string type)>();
@@ -445,23 +440,6 @@ public sealed class LapStore
         cmd.Parameters.AddWithValue("$t", track);
         cmd.Parameters.AddWithValue("$c", car);
         return cmd.ExecuteScalar() is long v ? (int)v : null;
-    }
-
-    /// <summary>랠리 스테이지 길이(m): 출발선부터 결승선까지. 한 번 완주해야 안다.</summary>
-    public float? RallyLength(string track)
-    {
-        using var c = Open();
-        using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT length_m FROM rally_stages WHERE track=$t";
-        cmd.Parameters.AddWithValue("$t", track);
-        return cmd.ExecuteScalar() is double d ? (float)d : null;
-    }
-
-    public void SetRallyLength(string track, float meters)
-    {
-        using var c = Open();
-        Exec(c, "INSERT INTO rally_stages (track, length_m) VALUES ($t, $m) ON CONFLICT(track) DO UPDATE SET length_m = $m",
-            ("$t", track), ("$m", (double)meters));
     }
 
     /// <summary>정해 둔 목표 랩타임 전부.</summary>

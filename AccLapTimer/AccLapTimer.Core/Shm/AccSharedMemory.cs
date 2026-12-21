@@ -19,7 +19,7 @@ public sealed record AccSnapshot(
     int SectorIndex, int LastSectorMs, bool InPit, bool InPitLane, bool IsValidLap,
     float Position, float X, float Z, float SpeedKmh, float Gas, float Brake,
     string Tyre, string Track, string Car, string Player, int SectorCount, int RacePosition = 0, string Surname = "",
-    AccTelemetry? Tele = null, string TimeText = "", float Distance = 0);
+    AccTelemetry? Tele = null);
 
 /// <summary>
 /// ACC 공유 메모리를 읽기 전용으로 연다.
@@ -142,9 +142,7 @@ public sealed class AccSharedMemory : IDisposable
             SectorCount: sectors is >= 1 and <= 10 ? sectors : 3,
             RacePosition: I(gfx, AccLayout.Graphics.RacePosition),
             Surname: WStr(st, AccLayout.Static.PlayerSurname),
-            Tele: ParseTele(phy, gfx, st, F(gfx, coord), F(gfx, coord + 8)),
-            TimeText: WStr(gfx, AccLayout.Graphics.CurrentTimeText, 15),
-            Distance: F(gfx, AccLayout.Graphics.DistanceTraveled));
+            Tele: ParseTele(phy, gfx, st, F(gfx, coord), F(gfx, coord + 8)));
     }
 
     private static AccTelemetry ParseTele(byte[] phy, byte[] gfx, byte[] st, float x, float z)
@@ -178,9 +176,9 @@ public sealed class AccSharedMemory : IDisposable
     }
 
     /// <summary>wchar_t[33] 문자열 읽기 (UTF-16, NUL에서 끊는다).</summary>
-    public static string WStr(byte[] b, int off, int chars = AccLayout.Static.StringChars)
+    public static string WStr(byte[] b, int off)
     {
-        var s = Encoding.Unicode.GetString(b, off, chars * 2);
+        var s = Encoding.Unicode.GetString(b, off, AccLayout.Static.StringChars * 2);
         int nul = s.IndexOf('\0');
         return (nul >= 0 ? s[..nul] : s).Trim();
     }

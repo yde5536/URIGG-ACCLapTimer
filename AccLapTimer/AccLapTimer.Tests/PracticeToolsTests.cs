@@ -96,7 +96,7 @@ public class PracticeToolsTests : IDisposable
         Assert.Equal(0, other.RootElement.GetProperty("aborts").GetArrayLength());
     }
 
-    /// <summary>예전 DB의 다시 시작한 랩: ACC는 무효였던 것만 남겼으니 무효로, 랠리는 유효로 읽는다.</summary>
+    /// <summary>예전 DB의 다시 시작한 랩: 무효였던 것만 남겼으니 무효로 읽는다.</summary>
     [Fact]
     public void OldAborts_MigrateValidity()
     {
@@ -105,7 +105,6 @@ public class PracticeToolsTests : IDisposable
         var now = DateTime.Now;
         long sid = store.CreateSession(now, "monza", "car", "HOTLAP");
         store.InsertAbort(new AbortedLap(now, "monza", "car", "HOTLAP", "p", 2, 50000, null, 1), sid);
-        store.InsertAbort(new AbortedLap(now, "rally:s", "rally:c", "RALLY", "p", 1, 50000, null, 1), sid);
         using (var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path};Pooling=False"))
         {
             c.Open();
@@ -115,7 +114,6 @@ public class PracticeToolsTests : IDisposable
         }
         store = new LapStore(path);
         Assert.False(Assert.Single(store.Aborts("monza", "car")).Valid);
-        Assert.True(Assert.Single(store.Aborts("rally:s", "rally:c")).Valid);
     }
 
     [Fact]
