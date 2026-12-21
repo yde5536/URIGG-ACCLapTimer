@@ -55,6 +55,7 @@ ACC 공유 메모리(`Local\acpmf_physics`, `acpmf_graphics`, `acpmf_static`)를
 - [x] 코너별 무효 분석(횟수와 유효 랩과 다른 점, Coach.WhyOff)과 랩마다 조건 저장(lap_conditions, ConditionMeter) (v1.13.0)
 - [x] 다시 시작한 랩의 주행 기록 저장(lap_abort_traces, LapTrace.BuildPartial: 달린 칸까지만)과 무효 분석에 포함 (v1.14.0)
 - [x] 검토: 벗어난 뒤에 밟은 브레이크는 벗어난 곳까지만 늦은 것으로 세기, 달린 조건 차이는 보이는 값끼리 빼기 (v1.14.1)
+- [x] 핫랩에서 차고로 돌아가면 랩 시간이 출발선까지 계속 흐름(실제 기록으로 확인): 순간 이동 직전에서 버린 랩을 끝냄(LapTracker.WatchJump), 출발 전 구간은 델타 없음 (v1.14.2)
 - [ ] 타이밍 위젯을 대시보드와 같은 HTML 한 벌로 (보류: 전체 화면 게임에서 초점을 뺏을 위험)
 
 ## 버전 규칙

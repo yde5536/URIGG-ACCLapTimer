@@ -175,7 +175,7 @@ public sealed class Recorder : IDisposable
         // 차고에 서 있어도 랩 시간은 흐르므로 델타가 1초에 1초씩 커지기만 해서 의미가 없다
         bool pit = s.InPit || s.InPitLane || _tracker.CurrentLapPit;
         // 실시간 델타: 지금 위치에서 개인 최고 랩은 몇 ms에 지나갔는지와 비교 (결승선 근처는 값이 튀어 뺀다)
-        if (!pit && _pbTrace != null && s.Position is > 0.02f and < 0.98f && s.CurrentTimeMs > 0)
+        if (!pit && !_tracker.OnRunUp && _pbTrace != null && s.Position is > 0.02f and < 0.98f && s.CurrentTimeMs > 0)
             delta = s.CurrentTimeMs - _pbTrace.TimeAt(s.Position);
         _sessionIds.TryGetValue(_tracker.SessionGeneration, out var sid);
         return new LiveState(

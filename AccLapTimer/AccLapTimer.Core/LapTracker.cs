@@ -73,7 +73,16 @@ public sealed class LapTracker
     /// <summary>랩 시간이 되돌아가기 직전의 랩 상태 (되돌아간 게 재시작이 아니었을 때 되살린다).</summary>
     private sealed record Dropped(
         double At, int TimeMs, bool Valid, bool Pit, bool Observed, List<int> Splits, List<TraceSample> Trace, OffTrack? Off,
-        float StartPos, int LapNumber, string Track, string Car, string Session, string Player, int Generation);
+        float StartPos, int LapNumber, string Track, string Car, string Session, string Player, int Generation, Jump? Jumped);
+
+    /// <summary>
+    /// 차가 순간 이동하기 직전의 랩 상태. 핫랩에서 차고로 돌아가면 차는 바로 출발 자리로 옮겨지지만
+    /// 랩 시간은 출발선을 지날 때까지(몬차 약 30초) 계속 흐르다가 0이 된다. 버린 랩은 옮겨진 순간에 끝난 것으로 본다.
+    /// </summary>
+    private sealed record Jump(double At, int TimeMs, bool Valid, bool Pit, bool Observed, OffTrack? Off, int Samples, float X, float Z, float Pos);
+
+    /// <summary>차가 낼 수 있는 가장 빠른 속도(m/s)와 여유(m): 두 번 읽는 사이에 이보다 멀리 가면 순간 이동.</summary>
+    private const double JumpMps = 110, JumpMarginM = 60;
 
     private sealed class Pending
     {
@@ -93,6 +102,8 @@ public sealed class LapTracker
     private OffTrack? _off;                    // 현재 랩이 무효가 된 위치
     private Pending? _pending;
     private Dropped? _dropped;
+    private Jump? _jump;
+    private (double Now, float X, float Z, float Pos)? _at;   // 직전에 읽은 차 위치
 
     /// <summary>세션이 새로 시작될 때마다 1씩 는다. 저장할 때 세션 행을 나누는 데 쓴다.</summary>
     public int SessionGeneration { get; private set; }
@@ -105,6 +116,8 @@ public sealed class LapTracker
 
     /// <summary>현재 랩이 지금까지 유효한지 (랩 도중 한 번이라도 무효가 되면 false).</summary>
     public bool CurrentLapValid => _lapValid;
+    /// <summary>출발선을 지나기 전 구간(핫랩 출발 자리 등)을 달리는 중인지: 랩 시간과 위치가 맞지 않아 델타를 낼 수 없다.</summary>
+    public bool OnRunUp => _jump != null || (_observedFromStart && !AtStartLine(_startPos));
     /// <summary>이번 랩에 피트(차고·피트 레인)를 거쳤는지 (아웃 랩·인 랩).</summary>
     public bool CurrentLapPit => _lapPit;
 
@@ -122,7 +135,7 @@ public sealed class LapTracker
         _key = null;
         _prevCompleted = _prevSector = _prevCurrentTime = _prevLastTime = 0;
         _lapValid = true; _lapPit = false; _observedFromStart = false;
-        _splits = []; _trace = []; _pending = null; _off = null; _dropped = null; _startPos = 0;
+        _splits = []; _trace = []; _pending = null; _off = null; _dropped = null; _startPos = 0; _jump = null; _at = null;
     }
 
     /// <summary>
@@ -134,6 +147,9 @@ public sealed class LapTracker
     {
         if (_dropped is not { } d) return;
         _dropped = null;
+        // 순간 이동한 뒤의 주행(출발선까지)은 버린 랩의 것이 아니다: 시간·무효·주행 기록을 옮겨지기 직전으로 되돌린다
+        if (d.Jumped is { } j)
+            d = d with { TimeMs = j.TimeMs, Valid = j.Valid, Pit = j.Pit, Observed = j.Observed, Off = j.Off, Trace = d.Trace.GetRange(0, j.Samples) };
         if (!d.Pit && d.Observed && !(d.Valid && d.Session == "RACE") && d.TimeMs >= AbortMinMs && AtStartLine(d.StartPos))
             _aborted.Add(new AbortedLap(DateTime.Now, d.Track, d.Car, d.Session, d.Player, d.LapNumber, d.TimeMs, d.Off, d.Generation, d.Valid,
                 LapTrace.BuildPartial(d.Trace, d.TimeMs)));
@@ -180,7 +196,7 @@ public sealed class LapTracker
         {
             SettleDropped();   // 앞서 되돌아간 시도가 아직 남아 있으면 그건 버려진 것으로 확정
             _dropped = new Dropped(now, _prevCurrentTime, _lapValid, _lapPit, _observedFromStart, _splits, _trace, _off,
-                _startPos, _prevCompleted + 1, s.Track, s.Car, s.Session, s.Player, SessionGeneration);
+                _startPos, _prevCompleted + 1, s.Track, s.Car, s.Session, s.Player, SessionGeneration, _jump);
             BeginLap(s, observed: s.CurrentTimeMs is >= 0 and < 2000);
         }
         // 되돌아간 게 재시작이 아니었다: 바로 뒤에 완주했거나(게임 값이 한 프레임 어긋남), 시간이 잠깐 튀었다가 제자리로 왔다
@@ -191,6 +207,8 @@ public sealed class LapTracker
             (_lapValid, _lapPit, _observedFromStart, _splits, _trace, _off, _startPos) = (d.Valid, d.Pit, d.Observed, d.Splits, d.Trace, d.Off, d.StartPos);
             _dropped = null;
         }
+        else if (!lapDone) WatchJump(s, now);
+        _at = (now, s.X, s.Z, s.Position);
 
         // 2) 섹터 통과 (랩 완주와 같은 프레임이면 섹터 0으로 돌아가므로 여기서는 빼고 처리)
         if (!lapDone && s.SectorIndex == _prevSector + 1)
@@ -255,6 +273,25 @@ public sealed class LapTracker
         return rec == null ? [] : [rec];
     }
 
+    /// <summary>차가 순간 이동했으면 그 직전의 랩 상태를 적어 둔다. 위치 값이 잠깐 튀었다가 제자리로 오면 없던 일로 한다.</summary>
+    private void WatchJump(Sample s, double now)
+    {
+        if (_at is not { } p || (p.X == 0 && p.Z == 0) || (s.X == 0 && s.Z == 0)) return;
+        // 게임이 잠깐 끊기면 그동안 간 거리가 한꺼번에 들어온다. 그때는 랩 시간도 같이 뛰므로 둘 중 긴 쪽으로 따진다
+        if (!Far(s, p.X, p.Z, p.Pos, Math.Max(now - p.Now, (s.CurrentTimeMs - _prevCurrentTime) / 1000.0))) return;
+        if (_jump == null) _jump = new Jump(p.Now, _prevCurrentTime, _lapValid, _lapPit, _observedFromStart, _off, _trace.Count, p.X, p.Z, p.Pos);
+        else if (now - _jump.At <= RestartDoneWindow
+                 && !Far(s, _jump.X, _jump.Z, _jump.Pos, Math.Max(now - _jump.At, (s.CurrentTimeMs - _jump.TimeMs) / 1000.0))) _jump = null;
+    }
+
+    /// <summary>그 시간(초)에 달려서 갈 수 없는 곳인지: 좌표로 너무 멀거나, 트랙을 거꾸로 1% 넘게 돌아갔다.</summary>
+    private static bool Far(Sample s, float x, float z, float pos, double seconds)
+    {
+        double dx = s.X - x, dz = s.Z - z, dp = s.Position - pos;
+        dp -= Math.Round(dp);   // 출발선을 넘는 것(0.99 → 0.01)은 앞으로 간 것
+        return Math.Sqrt(dx * dx + dz * dz) > JumpMarginM + JumpMps * seconds || dp < -0.01 - 0.005 * seconds;
+    }
+
     /// <summary>현재 랩을 처음부터 새로 센다.</summary>
     private void BeginLap(Sample s, bool observed)
     {
@@ -265,6 +302,7 @@ public sealed class LapTracker
         _off = null;
         _observedFromStart = observed;
         _startPos = s.Position;
+        _jump = null;
     }
 
     private void Start(Sample s, (string, string, string) key)
@@ -283,6 +321,8 @@ public sealed class LapTracker
         _splits = [];
         _trace = [];
         _off = null;
+        _jump = null;
+        _at = null;
     }
 
     /// <summary>

@@ -125,6 +125,16 @@ try
             if (stopAt > 0 && t >= stopAt)
             {
                 Console.WriteLine($"  {t} ms에서 차고로 돌아가 다시 시작");
+                // 실제 핫랩처럼: 차는 출발 자리로 옮겨지고, 랩 시간은 출발선까지 계속 흐르다가 0이 된다
+                for (int from = t; t < from + 20000; t = (int)(sw.Elapsed.TotalMilliseconds * speed))
+                {
+                    double rp = 0.9 + 0.099 * (t - from) / 20000;
+                    var (rx, rz) = path.At(rp);
+                    I(gfx, AccLayout.Graphics.ICurrentTime, t); F(gfx, AccLayout.Graphics.NormalizedCarPosition, (float)rp);
+                    F(gfx, AccLayout.Graphics.CarCoordinates, (float)rx); F(gfx, AccLayout.Graphics.CarCoordinates + 8, (float)rz);
+                    Flush();
+                    Thread.Sleep(10);
+                }
                 I(gfx, AccLayout.Graphics.ICurrentTime, 0); I(gfx, AccLayout.Graphics.IsValidLap, 1);
                 I(gfx, AccLayout.Graphics.CurrentSectorIndex, 0); F(gfx, AccLayout.Graphics.NormalizedCarPosition, 0);
                 sector = 0; stopAt = -1;

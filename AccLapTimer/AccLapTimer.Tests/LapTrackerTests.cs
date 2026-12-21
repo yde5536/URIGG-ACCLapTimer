@@ -141,7 +141,7 @@ public class LapTrackerTests
         var a = Assert.Single(d.Tracker.TakeAborted());
         Assert.True(a.IsValid);
         Assert.Null(a.OffTrack);
-        Assert.Equal(40000, a.ReachedMs);
+        Assert.Equal(39500, a.ReachedMs);   // 순간 이동 직전까지
 
         // 주행 기록은 출발선부터 순간 이동 직전까지만
         var tr = a.Trace!;
@@ -151,6 +151,52 @@ public class LapTrackerTests
         var back = LapTrace.Deserialize(tr.Serialize(), tr.Points, tr.Covered);
         Assert.Equal(tr.Time, back.Time);
         Assert.Equal(tr.Speed, back.Speed);
+    }
+
+    /// <summary>
+    /// 실제 핫랩: 차고로 돌아가면 차는 출발 자리(0.9)로 옮겨지고, 랩 시간은 출발선까지 계속 흐르다가 0이 된다.
+    /// 버린 랩은 옮겨진 순간까지만이고, 출발 전 구간에서 벗어난 것도 그 랩의 무효가 아니다.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Hotlap_TimeRunsOnUntilTheLine_AbortEndsAtTheJump(bool valid)
+    {
+        var d = new Driver();
+        d.Feed(0, 0);
+        for (int t = 250; t <= 20000; t += 250) d.Feed(0, t, valid: valid || t < 18000, pos: t / 108000f);
+        Assert.False(d.Tracker.OnRunUp);
+        for (int t = 20250; t <= 48000; t += 250) d.Feed(0, t, valid: t < 40000, pos: 0.9f + (t - 20250) / 280000f);
+        Assert.True(d.Tracker.OnRunUp);
+        for (int t = 0; t <= 15000; t += 250) d.Feed(0, t, pos: t / 108000f);
+        Assert.False(d.Tracker.OnRunUp);
+        var a = Assert.Single(d.Tracker.TakeAborted());
+        Assert.Equal((20000, valid), (a.ReachedMs, a.IsValid));
+        if (valid) Assert.Null(a.OffTrack); else Assert.InRange(a.OffTrack!.Position, 0.16f, 0.17f);
+        Assert.InRange(a.Trace!.Covered, 185, 187);
+        Assert.Equal(20000, a.Trace.LapTimeMs);
+    }
+
+    /// <summary>게임이 끊겼다가 차가 한꺼번에 나아간 건 순간 이동이 아니다.</summary>
+    [Fact]
+    public void GameStutter_IsNotAJump()
+    {
+        var d = new Driver();
+        d.Feed(0, 0);
+        for (int t = 250; t <= 40000; t += 250) if (t is < 20000 or > 28000) d.Feed(0, t, pos: t / 108000f);   // 74m가 한 번에
+        Assert.False(d.Tracker.OnRunUp);
+    }
+
+    /// <summary>위치 값이 한 번 튀었다가 돌아온 건 순간 이동이 아니다.</summary>
+    [Fact]
+    public void PositionSpike_IsNotAJump()
+    {
+        var d = new Driver();
+        d.Feed(0, 0);
+        for (int t = 250; t <= 40000; t += 250) d.Feed(0, t, pos: t == 20000 ? 0.88f : t / 108000f);
+        Assert.False(d.Tracker.OnRunUp);
+        for (int t = 0; t <= 15000; t += 250) d.Feed(0, t, pos: t / 108000f);
+        Assert.Equal(40000, Assert.Single(d.Tracker.TakeAborted()).ReachedMs);
     }
 
     /// <summary>레이스에서 무효가 아닌데 시간이 되돌아간 것(포메이션 랩 등)과 메뉴로 나가며 0이 된 것은 다시 시작이 아니다. 레이스라도 무효였으면 남긴다.</summary>
