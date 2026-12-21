@@ -28,6 +28,7 @@ public sealed class Recorder : IDisposable
     private readonly LapStore _store;
     private readonly AccSharedMemory _shm = new();
     private readonly LapTracker _tracker = new();
+    private readonly ConditionMeter _meter = new();
     private readonly Dictionary<int, long> _sessionIds = [];   // 추적기의 세션 번호 → DB 세션 id
     private readonly CancellationTokenSource _cts = new();
     private Thread? _thread;
@@ -126,6 +127,7 @@ public sealed class Recorder : IDisposable
                 {
                     Save(_tracker.Flush());
                     _tracker.Reset();
+                    _meter.Reset();
                     wasLive = false;
                     _shm.Close();   // 닫아야 다음 TryOpen()으로 게임이 다시 켜졌는지 알 수 있다
                     continue;
@@ -135,6 +137,7 @@ public sealed class Recorder : IDisposable
                 // 3. 실제 주행(LIVE)이나 일시정지 중에만 랩을 추적한다
                 if (snap.Status is AccLayout.StatusLive or AccLayout.StatusPause)
                 {
+                    _meter.Update(snap, now);
                     Save(_tracker.Update(sample, now));
                     wasLive = true;
                     _state = BuildState(snap);
@@ -145,9 +148,10 @@ public sealed class Recorder : IDisposable
                 {
                     // 메뉴·리플레이에서는 기록하지 않는다 (리플레이를 랩으로 저장하면 중복된다).
                     // 다만 결승선 통과 직후 바로 메뉴로 나가면 완주를 못 볼 수 있어, 메뉴로 바뀐 첫 값을 한 번 반영한다.
-                    if (snap.Status == AccLayout.StatusOff && wasLive) Save(_tracker.Update(sample, now));
+                    if (snap.Status == AccLayout.StatusOff && wasLive) { _meter.Update(snap, now); Save(_tracker.Update(sample, now)); }
                     Save(_tracker.Flush());
                     _tracker.Reset();
+                    _meter.Reset();
                     wasLive = false;
                     _state = new LiveState(snap.Status == AccLayout.StatusReplay ? GameState.Replay : GameState.Menu);
                     _tele = null;
@@ -216,7 +220,7 @@ public sealed class Recorder : IDisposable
             long sid = SessionFor(r.SessionGeneration, r.RecordedAt.AddMilliseconds(-r.LapTimeMs), r.Track, r.Car, r.Session);
             // 신기록 판정은 저장하기 "전"의 최고 기록과 비교해야 한다.
             var prev = _store.BestLap(r.Track, r.Car);
-            long id = _store.InsertLap(r, sid, SaveTraces);
+            long id = _store.InsertLap(r, sid, SaveTraces, _meter.For(r.LapNumber));
             bool clean = r.IsValid && !r.IsPitLap;
             bool pb = clean && (prev == null || r.LapTimeMs < prev.LapTimeMs);
             if (pb) _pbKey = null;   // 다음 상태 계산 때 새 개인 최고(와 주행 기록)를 다시 불러온다

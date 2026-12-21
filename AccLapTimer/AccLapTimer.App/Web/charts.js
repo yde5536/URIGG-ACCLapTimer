@@ -698,7 +698,7 @@ function potFill(el, id, p, empty, map) {
 }
 const offHtml = id => `
       <div class="panel gap">
-        <h2>트랙 이탈 위치</h2>
+        <h2>코너별 무효 분석</h2>
         <div class="note" id="${id}Note"></div>
         <canvas class="offmap" id="${id}Map" style="margin-top:24px"></canvas><div class="offtable" id="${id}Tbl"></div>
       </div>`;
@@ -706,11 +706,12 @@ function offFill(el, id, map, o, note) {
   map.set(o);
   const pts = o?.points || [];
   $(`#${id}Note`, el).textContent = note(o, pts);
-  const count = new Map();
-  for (const q of pts) count.set(q.n ?? null, (count.get(q.n ?? null) || 0) + 1);
-  const list = [...count].sort((a, b) => b[1] - a[1]);
-  putTable($(`#${id}Tbl`, el), [{ t: '위치' }, { t: '횟수', r: 1 }],
-    list.map(([k, v]) => ({ n: k, cells: [{ v: k == null ? '직선 · 기타' : cornerLabel(k, namesOf(o)) }, { v: String(v), cls: 'mono b' }] })),
+  const list = o?.why || [];
+  const why = w => w.reasons.length ? { v: w.reasons.join(' · '), cls: 'wrapcell' }
+    : { v: !w.ns.length ? '—' : w.traced < 3 ? '비교할 무효 랩이 아직 적음' : !o.enoughValid ? '비교할 유효 랩이 아직 적음' : '뚜렷한 차이 없음 (라인 차이일 수 있음)', cls: 'wrapcell dim' };
+  putTable($(`#${id}Tbl`, el), [{ t: '코너' }, { t: '무효', r: 1 }, { t: '유효 랩과 다른 점' }, { t: '벗어난 곳' }],
+    list.map(w => ({ n: w.ns[0], cells: [{ v: !w.ns.length ? '직선 · 기타' : cornersLabel(w.ns, namesOf(o)), cls: 'wrapcell' },
+      { h: `<b>${w.count}</b><span class="u">번</span> <span class="muted">${Math.round(w.count / pts.length * 100)}%</span>`, cls: 'mono' }, why(w), { v: w.where || '—', cls: 'muted' }] })),
     row => { if (row.n != null) goCorner(map, row.n); });
   $(`#${id}Tbl`, el).hidden = !list.length;
 }

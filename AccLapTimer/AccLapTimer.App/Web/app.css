@@ -240,7 +240,7 @@ canvas { display: block; width: 100%; touch-action: pan-y; }
 .sess:not(.open) .sess-tbl { display: none; }
 .sess:not(.open) { margin-top: 0; }
 .sess.open { margin-bottom: 10px; }
-.offtable { margin-top: 12px; max-width: 420px; }
+.offtable { margin-top: 12px; }
 .adate-note { font-family: var(--sans); font-size: 14px; color: var(--muted); margin-left: 14px; vertical-align: middle; }
 .daytop { grid-template-columns: 400px minmax(0, 1fr); align-items: stretch; }
 .cal-quick { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }

@@ -17,6 +17,11 @@ tabs.compare = (() => {
         <div class="head" style="font-size:12px"><span class="muted" id="cShareAText"></span><span class="muted" id="cShareBText"></span></div>
         <div id="cSectors" style="margin-top:4px"></div>
       </div>
+      <div class="panel gap" id="cCondPanel" hidden>
+        <h2>달린 조건</h2>
+        <div class="note" id="cCondNote"></div>
+        <div id="cCond"></div>
+      </div>
       <div class="panel gap" id="cSumPanel">
         <h2 id="cSumTitle"></h2>
         <div class="note">시간을 가장 많이 잃은 코너 세 곳과 까닭입니다 (브레이크 시점 · 최저 속도 · 풀 스로틀 시점 · 탈출 속도 중 차이가 큰 것). 누르면 지도와 주행 데이터가 그 코너로 갑니다.</div>
@@ -95,6 +100,29 @@ tabs.compare = (() => {
       goCorner(map, n);
       setRange('c' + n);
     });
+  }
+  /** 두 랩의 기온 · 노면 · 연료 · 공기압: 기록 차이가 운전 때문인지 조건 때문인지 가늠하게. */
+  function conditions(d) {
+    const a = d.a.cond, b = d.b.cond;
+    $('#cCondPanel', el).hidden = !a && !b;
+    if (!a && !b) return;
+    $('#cCondNote', el).textContent = (a && b ? '공기압과 타이어 온도는 달리는 동안의 평균입니다.' : `조건은 1.13.0부터 저장합니다. 랩 ${a ? 'B' : 'A'}는 그 전에 달려서 조건이 없습니다.`);
+    const num = (name, get, u, k) => {
+      const x = a && get(a), y = b && get(b), c = v => v == null ? { v: '—', cls: 'muted' } : { h: `${v.toFixed(k)}<span class="u">${u}</span>`, cls: 'mono' };
+      if (x == null && y == null) return null;
+      const df = x != null && y != null ? +(x - y).toFixed(k) : null;
+      return { cells: [{ v: name, cls: 'muted' }, c(x), c(y), { v: df == null ? '—' : df === 0 ? '같음' : `${df > 0 ? '+' : '−'}${Math.abs(df).toFixed(k)}`, cls: df ? 'mono' : 'muted' }] };
+    };
+    const word = (name, get) => {
+      const x = a && get(a), y = b && get(b);
+      return !x && !y ? null : { cells: [{ v: name, cls: 'muted' }, { v: x || '—' }, { v: y || '—' }, { v: x && y ? (x === y ? '같음' : '다름') : '—', cls: x && y && x !== y ? '' : 'muted' }] };
+    };
+    putTable($('#cCond', el), [{ t: '조건' }, { t: '랩 A', r: 1 }, { t: '랩 B', r: 1 }, { t: 'A − B', r: 1 }], [
+      num('기온', c => c.air, '°C', 0), num('노면 온도', c => c.road, '°C', 0), word('노면 상태', c => c.grip), word('타이어', c => c.tyre),
+      num('출발 연료', c => c.fuel, 'L', 1), num('쓴 연료', c => c.used, 'L', 2),
+      num('공기압 앞', c => avg2(c.psi, 0), 'psi', 1), num('공기압 뒤', c => avg2(c.psi, 2), 'psi', 1),
+      num('타이어 온도 앞', c => avg2(c.temp, 0), '°C', 0), num('타이어 온도 뒤', c => avg2(c.temp, 2), '°C', 0),
+    ].filter(Boolean));
   }
   function stepCorner(dir) {
     const cs = corners(); if (!cs.length) return;
@@ -228,7 +256,7 @@ tabs.compare = (() => {
     compareKey = key;
     const d = await api('compare', { a, b });
     if (compareKey !== key) return;
-    if (!d.ok) { map.set(null); chart.set(null); fillRangeBar(); cornerRows = []; fillCorners(); $('#cSumPanel', el).hidden = true; return; }
+    if (!d.ok) { $('#cCondPanel', el).hidden = true; map.set(null); chart.set(null); fillRangeBar(); cornerRows = []; fillCorners(); $('#cSumPanel', el).hidden = true; return; }
     const res = $('#cResult', el);
     if (a === b) { res.textContent = '같은 랩입니다'; res.style.color = C.ink; }
     else if (d.dom.lapDiff === 0) { res.textContent = '두 랩의 기록이 같습니다'; res.style.color = C.ink; }
@@ -243,7 +271,7 @@ tabs.compare = (() => {
     putTable($('#cSectors', el), [{ t: '섹터' }, { t: '랩 A', r: 1 }, { t: '랩 B', r: 1 }, { t: '차이', r: 1 }],
       [0, 1, 2].map(i => secRow(`S${i + 1}`, d.a.s[i], d.b.s[i])).concat([secRow('랩', d.a.ms, d.b.ms)]));
     map.set(d); chart.set(d); fillRangeBar(); setRange('all');
-    summary(d);
+    summary(d); conditions(d);
     cornerRows = d.cornerDiffs; cornersAll = false; fillCorners();
   }
 

@@ -87,6 +87,17 @@ public sealed class LapStore
             x      REAL NOT NULL,
             z      REAL NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS lap_conditions (
+            lap_id    INTEGER PRIMARY KEY,
+            air       REAL,
+            road      REAL,
+            grip      INTEGER,
+            tyre      TEXT,
+            fuel      REAL,
+            fuel_used REAL,
+            psi_fl    REAL, psi_fr REAL, psi_rl REAL, psi_rr REAL,
+            temp_fl   REAL, temp_fr REAL, temp_rl REAL, temp_rr REAL
+        );
         """;
 
     // 무효 랩이나 피트 랩은 느리거나(피트) 비정상적으로 빠를 수 있어(코너 컷) 기록 비교에서 뺀다.
@@ -225,7 +236,7 @@ public sealed class LapStore
     }
 
     /// <summary>랩 하나를 저장한다. 랩마다 바로 커밋해서 갑자기 꺼져도 기록이 남게 한다.</summary>
-    public long InsertLap(LapRecord r, long sessionId, bool saveTrace)
+    public long InsertLap(LapRecord r, long sessionId, bool saveTrace, LapConditions? cond = null)
     {
         using var c = Open();
         using var tx = c.BeginTransaction();
@@ -261,8 +272,34 @@ public sealed class LapStore
         if (r.OffTrack is { } o && !r.IsValid)
             Exec(c, "INSERT INTO lap_offtrack (lap_id, pos, x, z) VALUES ($id,$p,$x,$z)",
                 ("$id", id), ("$p", (double)o.Position), ("$x", (double)o.X), ("$z", (double)o.Z));
+        if (cond is { } k)
+        {
+            object? V(float? v) => v is float f ? Math.Round((double)f, 2) : null;
+            object? At(float[]? a, int i) => a == null ? null : V(a[i]);
+            Exec(c, "INSERT INTO lap_conditions VALUES ($id,$air,$road,$grip,$tyre,$fuel,$used,$p0,$p1,$p2,$p3,$t0,$t1,$t2,$t3)",
+                ("$id", id), ("$air", V(k.Air)), ("$road", V(k.Road)), ("$grip", k.Grip), ("$tyre", k.Tyre), ("$fuel", V(k.Fuel)), ("$used", V(k.FuelUsed)),
+                ("$p0", At(k.Psi, 0)), ("$p1", At(k.Psi, 1)), ("$p2", At(k.Psi, 2)), ("$p3", At(k.Psi, 3)),
+                ("$t0", At(k.TyreTemp, 0)), ("$t1", At(k.TyreTemp, 1)), ("$t2", At(k.TyreTemp, 2)), ("$t3", At(k.TyreTemp, 3)));
+        }
         tx.Commit();
         return id;
+    }
+
+    /// <summary>랩들의 주행 조건 (랩 id → 조건). 조건을 저장하기 전(1.13.0 전)의 랩은 빠진다.</summary>
+    public Dictionary<long, LapConditions> Conditions(IEnumerable<long> lapIds)
+    {
+        var map = new Dictionary<long, LapConditions>();
+        var ids = string.Join(",", lapIds.Distinct());
+        if (ids.Length == 0) return map;
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = $"SELECT * FROM lap_conditions WHERE lap_id IN ({ids})";
+        using var r = cmd.ExecuteReader();
+        float? F(int i) => r.IsDBNull(i) ? null : (float)r.GetDouble(i);
+        float[]? F4(int i) => r.IsDBNull(i) ? null : [F(i)!.Value, F(i + 1)!.Value, F(i + 2)!.Value, F(i + 3)!.Value];
+        while (r.Read())
+            map[r.GetInt64(0)] = new LapConditions(F(1), F(2), r.IsDBNull(3) ? null : r.GetInt32(3), r.IsDBNull(4) ? "" : r.GetString(4), F(5), F(6), F4(7), F4(11));
+        return map;
     }
 
     /// <summary>완주하지 않고 다시 시작한 랩 하나를 남긴다 (랩 시간 없음).</summary>
@@ -540,6 +577,7 @@ public sealed class LapStore
         Exec(c, "DELETE FROM lap_traces WHERE lap_id IN (SELECT id FROM laps WHERE session_id=$s)", ("$s", sessionId));
         Exec(c, "DELETE FROM lap_traces_broken WHERE lap_id IN (SELECT id FROM laps WHERE session_id=$s)", ("$s", sessionId));
         Exec(c, "DELETE FROM lap_offtrack WHERE lap_id IN (SELECT id FROM laps WHERE session_id=$s)", ("$s", sessionId));
+        Exec(c, "DELETE FROM lap_conditions WHERE lap_id IN (SELECT id FROM laps WHERE session_id=$s)", ("$s", sessionId));
         Exec(c, "DELETE FROM laps WHERE session_id=$s", ("$s", sessionId));
         Exec(c, "DELETE FROM lap_aborts WHERE session_id=$s", ("$s", sessionId));
         Exec(c, "DELETE FROM sessions WHERE id=$s", ("$s", sessionId));

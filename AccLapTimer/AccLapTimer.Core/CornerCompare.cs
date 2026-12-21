@@ -10,7 +10,7 @@ public static class CornerCompare
 {
     private const double EntryM = 150;     // 코너가 휘기 시작하기 전 이만큼은 그 코너(제동 구간)로 친다
     private const double ExitM = 80;       // 코너가 끝난 뒤 이만큼은 그 코너(탈출 가속)로 친다
-    private const float BrakeOn = 0.2f;
+    internal const float BrakeOn = 0.2f;
 
     /// <summary>
     /// 코너마다 두 랩의 최저 속도·브레이크 시작 지점·걸린 시간을 비교한다.

@@ -113,10 +113,13 @@ tabs.analysis = (() => {
       const key = `${t.date}|${g.id ?? k}`, open = openSess.has(key) || groups.length === 1;
       return `<div class="sess${open ? ' open' : ''}" data-key="${key}"><div class="sess-head"><div><i class="sess-arrow">▸</i><b>${esc(title)}</b> <span class="muted">· 랩 ${g.laps.length} · 유효 ${clean.length}${g.ab.length ? ` · 다시 시작 ${g.ab.length}` : ''}${best != null ? ` · 최고 <span class="mono purple">${lap(best)}</span>` : ''}</span></div>${btns}</div>${g.id != null && notes[g.id] ? `<div class="sess-note">${esc(notes[g.id])}</div>` : ''}<div class="sess-tbl" data-k="${k}"></div></div>`;
     }).join('');
-    groups.forEach((g, k) => putTable($(`.sess-tbl[data-k="${k}"]`, box), [{ t: '시각' }, ...LAP_COLS],
-      g.rows.map(l => ({ cells: [{ v: l.at.slice(11), cls: 'muted' }, ...(l.abort ? abortCells(l) : lapCells(l, t.best, bs))] }))));
+    groups.forEach((g, k) => {
+      const cond = g.laps.some(l => l.cond);   // 조건을 저장하기 전(1.13.0 전)의 세션은 칸을 만들지 않는다
+      putTable($(`.sess-tbl[data-k="${k}"]`, box), [{ t: '시각' }, ...LAP_COLS, ...(cond ? COND_COLS : [])],
+        g.rows.map(l => ({ cells: [{ v: l.at.slice(11), cls: 'muted' }, ...(l.abort ? abortCells(l) : lapCells(l, t.best, bs)), ...(cond ? condCells(l.cond) : [])] })));
+    });
     // 지도를 먼저 채운다: 코너 이름(namesOf)을 지도 데이터로 붙이므로
-    offFill(el, 'aOff', off, d.offtrack, (o, pts) => !o ? '' : pts.length ? `이날 랩이 무효가 된 위치 ${pts.length}번${o.aborted ? ` (다시 시작한 랩 ${o.aborted}번 포함)` : ''}` : '이날 기록된 트랙 이탈이 없습니다.');
+    offFill(el, 'aOff', off, d.offtrack, (o, pts) => !o ? '' : pts.length ? `이날 랩이 무효가 된 위치 ${pts.length}번${o.aborted ? ` (다시 시작한 랩 ${o.aborted}번 포함)` : ''}. 까닭은 무효가 되기 전까지의 주행을 유효 랩과 견줘, 무효 랩 대부분에서 되풀이된 차이만 적습니다. 행을 누르면 지도에서 그 코너를 보여 줍니다.` : '이날 기록된 트랙 이탈이 없습니다.');
     potFill(el, 'aPot', d.potential, '이날 주행 기록이 있는 유효 랩이 없습니다.', off);
     // 코너별 꾸준함: 흔들림(±)이 큰 코너부터
     const rows = [...(d.spread || [])].sort((x, y) => y.sd - x.sd), worst = rows.slice(0, 3).map(r => r.n);

@@ -263,7 +263,7 @@ public class PracticeToolsTests : IDisposable
         var lines = WebData.Csv(store, "monza", "car", "몬차", "페라리").Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal(3, lines.Length);
         Assert.StartsWith("날짜,시각,서킷,차량", lines[0]);
-        Assert.Equal("2026-12-16,20:00:05,몬차,페라리,연습,1,2:03.456,123.456,41.152,41.152,41.152,O,,유효,\"세팅, \"\"공격적\"\"\"", lines[1]);
+        Assert.Equal("2026-12-16,20:00:05,몬차,페라리,연습,1,2:03.456,123.456,41.152,41.152,41.152,O,,유효,\"세팅, \"\"공격적\"\"\",,,,,,,,,,,,,,", lines[1]);
         Assert.Contains(",X,", lines[2]);
     }
 }

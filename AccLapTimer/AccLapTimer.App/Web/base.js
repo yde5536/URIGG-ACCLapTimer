@@ -97,6 +97,13 @@ function abortCells(a) {
     a.valid ? { v: '다시 시작', cls: 'muted' } : { v: '무효 · 다시 시작', cls: 'bad' },
   ];
 }
+/** 랩을 달린 조건: 노면 온도 · 출발 연료 · 평균 공기압(앞 / 뒤, 좌우 평균). */
+const COND_COLS = [{ t: '노면', r: 1 }, { t: '연료', r: 1 }, { t: '공기압 앞 / 뒤', r: 1 }];
+const avg2 = (a, i) => a ? (a[i] + a[i + 1]) / 2 : null;
+function condCells(c) {
+  const cell = (v, u) => v == null ? { v: '—', cls: 'muted' } : { h: `${esc(v)}<span class="u">${u}</span>`, cls: 'mono muted' };
+  return [cell(c?.road?.toFixed(0), '°C'), cell(c?.fuel?.toFixed(1), 'L'), cell(c?.psi ? `${avg2(c.psi, 0).toFixed(1)} / ${avg2(c.psi, 2).toFixed(1)}` : null, 'psi')];
+}
 const LAP_COLS = [{ t: '랩' }, { t: '랩타임', r: 1 }, { t: 'S1', r: 1 }, { t: 'S2', r: 1 }, { t: 'S3', r: 1 }, { t: '최고 대비', r: 1 }, { t: '상태' }];
 
 function fillSelect(sel, items, value) {
@@ -221,6 +228,13 @@ function namesOf(d) {
 }
 /** "3번 코너" 또는 이름이 있으면 "3번 코너 (쿠르바 그란데)". names = Map(n → 이름). */
 const cornerLabel = (n, names) => names?.get(n) ? `${n}번 코너 (${names.get(n)})` : `${n}번 코너`;
+/** 이어진 코너 묶음: "4·5번 코너 (로지아)". 이름은 끝 번호를 뗀 앞부분이 모두 같을 때만 하나로 붙인다. */
+function cornersLabel(ns, names) {
+  if (ns.length === 1) return cornerLabel(ns[0], names);
+  const base = new Set(ns.map(n => (names?.get(n) || '').replace(/ \d+$/, '')));
+  const one = base.size === 1 && [...base][0];
+  return `${ns.join('·')}번 코너${one ? ` (${one})` : ''}`;
+}
 
 function carCls(id) {
   if (typeof CARS === 'undefined') return '';

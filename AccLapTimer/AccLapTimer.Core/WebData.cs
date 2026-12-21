@@ -1,4 +1,6 @@
-﻿namespace AccLapTimer.Core;
+﻿using AccLapTimer.Core.Shm;
+
+namespace AccLapTimer.Core;
 
 /// <summary>
 /// 앱 화면(웹)에 보내는 JSON. 계산은 모두 여기(C#)에서 하고, 화면은 받은 값을 그리기만 한다.
@@ -10,12 +12,19 @@ public static class WebData
 
     private static double R(double v, int digits) => Math.Round(v, digits);
 
-    public static object Lap(LapRow l, DateTime now) => new
+    public static object Lap(LapRow l, DateTime now, LapConditions? cond = null) => new
     {
         id = l.Id, sessionId = l.SessionId, car = l.Car, at = l.RecordedAt.ToString("yyyy-MM-dd HH:mm"), ts = l.RecordedAt.ToString("yyyy-MM-dd HH:mm:ss"), when = Format.When(l.RecordedAt, now),
         session = Format.Session(l.SessionType), lap = l.LapNumber, ms = l.LapTimeMs, s = l.Sectors,
         valid = l.IsValid, pit = l.IsPit, clean = l.IsClean, trace = l.HasTrace, status = Format.LapStatus(l),
+        cond = cond is not { } k ? null : new
+        {
+            air = N(k.Air), road = N(k.Road), grip = k.Grip is int g ? AccLayout.GripName(g) : "", tyre = Format.Tyre(k.Tyre), fuel = N(k.Fuel), used = N(k.FuelUsed, 2),
+            psi = k.Psi?.Select(v => R(v, 1)), temp = k.TyreTemp?.Select(v => R(v, 0)),
+        },
     };
+
+    private static double? N(float? v, int digits = 1) => v is float f ? R(f, digits) : null;
 
     private static object Stats(LapStats st) => new
     {
@@ -276,13 +285,18 @@ public static class WebData
         static string Q(string s) => s.Contains(',') || s.Contains('"') || s.Contains('\n') ? $"\"{s.Replace("\"", "\"\"")}\"" : s;
         var laps = store.Laps(track, car, includeInvalid: true);
         var notes = store.Notes(laps.Where(l => l.SessionId != null).Select(l => l.SessionId!.Value));
-        sb.Append("날짜,시각,서킷,차량,세션,랩,랩타임,랩타임(초),S1,S2,S3,유효,피트,상태,세션 메모\r\n");
+        var conds = store.Conditions(laps.Select(l => l.Id));
+        static string F(float? v, string f = "0.0") => v?.ToString(f, System.Globalization.CultureInfo.InvariantCulture) ?? "";
+        static string Cond(LapConditions? k) => k == null ? new string(',', 13) : string.Join(",", [
+            F(k.Air), F(k.Road), k.Grip is int g ? AccLayout.GripName(g) : "", k.Tyre.Length > 0 ? Format.Tyre(k.Tyre) : "", F(k.Fuel), F(k.FuelUsed, "0.00"),
+            .. Enumerable.Range(0, 4).Select(i => F(k.Psi?[i])), .. Enumerable.Range(0, 4).Select(i => F(k.TyreTemp?[i], "0"))]);
+        sb.Append("날짜,시각,서킷,차량,세션,랩,랩타임,랩타임(초),S1,S2,S3,유효,피트,상태,세션 메모,기온,노면 온도,노면 상태,타이어,출발 연료(L),쓴 연료(L),공기압 앞좌,공기압 앞우,공기압 뒤좌,공기압 뒤우,타이어 온도 앞좌,타이어 온도 앞우,타이어 온도 뒤좌,타이어 온도 뒤우\r\n");
         foreach (var l in laps)
             sb.Append(string.Join(",",
                 l.RecordedAt.ToString("yyyy-MM-dd"), l.RecordedAt.ToString("HH:mm:ss"), Q(trackName ?? Format.Track(track)), Q(carName ?? car), Q(Format.Session(l.SessionType)),
                 l.LapNumber, Format.Lap(l.LapTimeMs), Ms(l.LapTimeMs), Ms(l.S1), Ms(l.S2), Ms(l.S3),
                 l.IsValid ? "O" : "X", l.IsPit ? "O" : "", Q(Format.LapStatus(l)),
-                Q(l.SessionId is long sid && notes.TryGetValue(sid, out var n) ? n : ""))).Append("\r\n");
+                Q(l.SessionId is long sid && notes.TryGetValue(sid, out var n) ? n : ""), Cond(conds.GetValueOrDefault(l.Id)))).Append("\r\n");
         return sb.ToString();
     }
 
@@ -312,13 +326,16 @@ public static class WebData
         };
     }
 
-    /// <summary>트랙 이탈 지도: 지도 모양은 map 랩(비교 탭과 같은 그리기 데이터), 점은 offs.</summary>
-    private static object? OffJson((LapRow Row, LapTrace Trace)? map, List<(long LapId, DateTime At, OffTrack Off)> offs, int invalid, string track, DateTime now,
-        List<AbortRow>? aborts = null)
+    /// <summary>
+    /// 코너별 무효 분석: 지도 모양은 map 랩(비교 탭과 같은 그리기 데이터), 점은 offs,
+    /// why는 코너마다 횟수와 유효 랩(valid)과 다르게 달린 점.
+    /// </summary>
+    private static object? OffJson(LapStore store, (LapRow Row, LapTrace Trace)? map, List<(long LapId, DateTime At, OffTrack Off)> offs, int invalid, string track, DateTime now,
+        List<AbortRow> aborts, List<LapTrace> valid)
     {
         if (map is not { } m) return null;
         // 트랙을 벗어난 뒤 다시 시작한 랩도 무효 랩으로 센다 (이탈 위치가 있으면 지도에 점으로). 벗어나지 않고 다시 시작한 랩은 뺀다
-        aborts = aborts?.Where(a => !a.Valid).ToList() ?? [];
+        aborts = aborts.Where(a => !a.Valid).ToList();
         offs = [.. offs.Concat(aborts.Where(a => a.Off != null).Select(a => (0L, a.RecordedAt, a.Off!))).OrderBy(o => o.Item2)];
         invalid += aborts.Count;
         var t = m.Trace;
@@ -331,6 +348,7 @@ public static class WebData
                 int i = Array.FindIndex(t.Time, v => v >= cum);
                 if (i > 0) idx.Add(i);
             }
+        var why = Coach.WhyOff([.. offs.Select(o => (o.Off.Position, o.LapId == 0, o.LapId == 0 ? null : store.LoadTrace(o.LapId)))], valid, ranges, t);
         var info = Format.Circuit(track);
         return new
         {
@@ -340,6 +358,8 @@ public static class WebData
             lengthM = R(Corners.LengthM(t), 1),
             circuit = new { id = track, name = Format.Track(track), official = info?.Official ?? "", country = info?.Country ?? "" },
             points = offs.Select(o => new { x = R(o.Off.X, 1), z = R(o.Off.Z, 1), n = Coach.CornerAt(o.Off.Position, ranges, t.Points), when = Format.When(o.At, now) }),
+            why = why.Select(w => new { ns = w.Corners, count = w.Count, aborted = w.Aborted, where = w.Where, traced = w.Traced, reasons = w.Reasons }),
+            enoughValid = valid.Count >= Coach.MinValidLaps,
             invalid, aborted = aborts.Count, since = offs.Count > 0 ? offs[0].At.ToString("yyyy-MM-dd") : null,
         };
     }
@@ -371,7 +391,7 @@ public static class WebData
         var json = J(new
         {
             days, potential = PotentialJson(traced, now),
-            offtrack = OffJson(map, offs, laps.Count(l => !l.IsValid), track, now, aborts),
+            offtrack = OffJson(store, map, offs, laps.Count(l => !l.IsValid), track, now, aborts, [.. traced.Select(x => x.Trace)]),
             cleanLaps = clean.Count,
         });
         lock (OverallLock) _overall = (key, json);
@@ -428,6 +448,10 @@ public static class WebData
         }
         var offs = store.OffTracks(track, car).Where(o => o.At.Date == pick).ToList();
         var aborts = allAborts.Where(a => a.RecordedAt.Date == pick).ToList();
+        var cond = store.Conditions(dayAll.Select(l => l.Id));
+        // 무효 까닭을 견줄 유효 랩: 그날까지의 최근 30랩 (그날 유효 랩이 몇 개 없어도 비교할 수 있게)
+        List<LapTrace> usual = offs.Count == 0 ? [] : [.. tracedRows.Where(l => l.RecordedAt.Date <= pick).Take(30)
+            .Select(l => dayTraced.FirstOrDefault(x => x.Row.Id == l.Id).Trace ?? store.LoadTrace(l.Id)).OfType<LapTrace>()];
         return J(new
         {
             dates, noToday,
@@ -436,7 +460,7 @@ public static class WebData
                 date = pick.ToString("yyyy-MM-dd"), today = pick == now.Date, all = dayRun.Count, clean = dayRun.Count(l => l.IsValid),
                 best = dayClean.Count > 0 ? dayClean[0] : (int?)null,
                 top5 = dayClean.Count > 0 ? (int)Math.Round(dayClean.Take(5).Average()) : (int?)null, topN = Math.Min(5, dayClean.Count),
-                laps = dayAll.Select(l => Lap(l, now)),
+                laps = dayAll.Select(l => Lap(l, now, cond.GetValueOrDefault(l.Id))),
             },
             prev,
             potential = PotentialJson(dayTraced, now),
@@ -446,7 +470,7 @@ public static class WebData
                 n = c.Corner, left = c.Left, laps = c.Laps, best = R(c.BestMs, 0), mean = R(c.MeanMs, 0), sd = R(c.SdMs, 0),
                 brakeSd = c.BrakeSdM is double b ? R(b, 1) : (double?)null, minSd = R(c.MinSpeedSd, 1),
             }),
-            offtrack = OffJson(map, offs, dayAll.Count(l => !l.IsValid), track, now, aborts),
+            offtrack = OffJson(store, map, offs, dayAll.Count(l => !l.IsValid), track, now, aborts, usual),
             // 다시 시작한 랩 (랩 시간 없음): 세션 표에 "기록 없음"으로 끼워 보여 준다
             aborts = aborts.Select(a => AbortJson(a)),
             notes = store.Notes(dayAll.Where(l => l.SessionId != null).Select(l => l.SessionId!.Value)).ToDictionary(k => k.Key.ToString(), k => k.Value),
@@ -478,6 +502,7 @@ public static class WebData
         bool aSlow = la.LapTimeMs > lb.LapTimeMs;
         var lost = aId == bId || la.LapTimeMs == lb.LapTimeMs ? []
             : aSlow ? Coach.WhereLost(ta, tb, diffs) : Coach.WhereLost(tb, ta, CornerCompare.Compare(tb, ta, corners));
+        var cond = store.Conditions([aId, bId]);
         object Trace(LapTrace t) => new
         {
             time = t.Time.Select(v => (int)Math.Round(v)), x = t.X.Select(v => R(v, 1)), z = t.Z.Select(v => R(v, 1)),
@@ -485,7 +510,7 @@ public static class WebData
         };
         return J(new
         {
-            ok = true, a = Lap(la, now), b = Lap(lb, now), ta = Trace(ta), tb = Trace(tb),
+            ok = true, a = Lap(la, now, cond.GetValueOrDefault(aId)), b = Lap(lb, now, cond.GetValueOrDefault(bId)), ta = Trace(ta), tb = Trace(tb),
             dom = new { mini = dom.MiniSectors, aFaster = dom.AFaster, delta = dom.DeltaMs.Select(v => R(v, 1)), shareA = dom.ShareA, bounds = dom.Boundaries, lapDiff = dom.LapDiffMs },
             sectorIdx = idx,
             corners = corners.Select(c => new { n = c.Number, start = c.Start, end = c.End, apex = c.Apex, left = c.Left, angle = R(c.AngleDeg, 1) }),

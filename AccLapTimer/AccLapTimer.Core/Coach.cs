@@ -10,6 +10,12 @@ public sealed record CornerSpread(int Corner, bool Left, int Laps, float BestMs,
 public sealed record CornerGain(int Corner, bool Left, float BestLapMs, float BestMs, float GainMs, long FromLapId);
 
 /// <summary>
+/// 코너 하나(시케인처럼 바로 이어진 코너는 묶어서 하나)에서 랩이 무효가 된 횟수와 까닭. Corners가 비면 코너 구간 밖.
+/// Where = 어디쯤에서, Traced = 그중 주행 기록이 있어 비교한 랩 수, Reasons = 유효 랩과 다르게 되풀이된 것 (많아야 둘).
+/// </summary>
+public sealed record CornerOff(IReadOnlyList<int> Corners, int Count, int Aborted, string Where, int Traced, IReadOnlyList<string> Reasons);
+
+/// <summary>
 /// 핫랩 연습용 분석: 어디서 시간을 잃었는지와 그 까닭, 코너별 꾸준함, 코너별로 더 줄일 수 있는 시간.
 /// 모든 주행 기록은 같은 위치 칸(LapTrace.Points)으로 맞춰져 있어 같은 칸끼리 바로 비교한다.
 /// 코너 구간은 비교 탭의 코너별 비교와 같은 구간(CornerCompare)을 쓴다.
@@ -98,6 +104,85 @@ public static class Coach
             list.Add(new CornerGain(r.Corner.Number, r.Corner.Left, mine, top.Ms, Math.Max(0, mine - top.Ms), top.Id));
         }
         return list.OrderByDescending(g => g.GainMs).ToList();
+    }
+
+    private const double ChainM = 40;        // 코너 사이가 이보다 짧으면(시케인) 한 덩어리로 본다: 앞 코너의 실수가 뒤 코너에서 드러난다
+    private const double BrakeLookM = 300;   // 브레이크는 코너 앞 이만큼부터 찾는다 (긴 직선 끝에서는 150m보다 먼저 밟는다)
+    public const int MinOffLaps = 3, MinValidLaps = 5;   // 이보다 적으면 우연과 구분할 수 없어 까닭을 내지 않는다
+
+    /// <summary>
+    /// 코너마다 랩이 무효가 된 횟수와, 무효 랩이 유효 랩과 무엇이 달랐는지. 많은 순으로.
+    /// 무효가 되기 "전"까지의 주행만 본다: 벗어난 뒤에는 속도를 잃거나 미끄러져 까닭이 아니라 결과가 섞인다.
+    /// 무효 랩 셋 중 둘 이상(적어도 3랩)에서 같은 쪽으로 되풀이되고, 유효 랩끼리의 흔들림에 견줘도 큰 차이만 까닭으로 적는다.
+    /// </summary>
+    public static List<CornerOff> WhyOff(IReadOnlyList<(float Position, bool Aborted, LapTrace? Trace)> offs,
+        IReadOnlyList<LapTrace> valid, IReadOnlyList<CornerDiff> ranges, LapTrace shape)
+    {
+        int n = shape.Points;
+        double step = Corners.LengthM(shape) / n;
+        var good = valid.Where(t => t.Points == n).ToList();
+        var chains = new List<List<CornerDiff>>();
+        foreach (var r in ranges)
+            if (chains.Count > 0 && (r.Corner.Start - chains[^1][^1].Corner.End) * step < ChainM) chains[^1].Add(r); else chains.Add([r]);
+        var list = new List<CornerOff>();
+        foreach (var g in offs.GroupBy(o => CornerAt(o.Position, ranges, n) is int k ? chains.First(c => c.Any(r => r.Corner.Number == k)) : null))
+        {
+            int aborted = g.Count(o => o.Aborted);
+            var laps = g.Where(o => o.Trace?.Points == n).Select(o => (Off: Math.Clamp((int)Math.Round(o.Position * n), 0, n - 1), T: o.Trace!)).ToList();
+            if (g.Key is not { } chain) { list.Add(new CornerOff([], g.Count(), aborted, "", laps.Count, [])); continue; }
+            double mid = Median(g.Select(o => (double)o.Position * n)), past = (mid - chain[0].Corner.Apex) * step;
+            string where = chain.Count > 1 ? $"{chain.MinBy(r => Math.Abs(r.Corner.Apex - mid))!.Corner.Number}번 코너 근처" : past < -10 ? "들어가면서" : past > 10 ? "나오면서" : "코너 가운데";
+            list.Add(new CornerOff([.. chain.Select(r => r.Corner.Number)], g.Count(), aborted, where, laps.Count,
+                laps.Count >= MinOffLaps && good.Count >= MinValidLaps ? OffReasons(laps, good, chain[0], chain[^1], ranges, step) : []));
+        }
+        return [.. list.OrderByDescending(c => c.Count).ThenBy(c => c.Corners.FirstOrDefault(int.MaxValue))];
+    }
+
+    private static List<string> OffReasons(List<(int Off, LapTrace T)> laps, List<LapTrace> good, CornerDiff r, CornerDiff last, IReadOnlyList<CornerDiff> ranges, double step)
+    {
+        var found = new List<(double Score, string Text)>();
+        // diffs = 무효 랩마다 유효 랩 가운데값과의 차이 (위험한 쪽이 +)
+        void Check(List<double> diffs, double sd, double min, Func<double, string> text)
+        {
+            if (diffs.Count < MinOffLaps) return;
+            double m = Median(diffs);
+            int same = diffs.Count(d => d > 0);
+            if (m >= Math.Max(min, sd / 2) && same >= MinOffLaps && same * 3 >= laps.Count * 2) found.Add((m / Math.Max(sd, min), text(m)));
+        }
+
+        // 브레이크 시점. 구간에 들어올 때 이미 밟고 있으면(앞 코너에서 이어짐) 이 코너의 시점이 아니다
+        int before = ranges.LastOrDefault(x => x.Corner.End < r.Corner.Start)?.Corner.End ?? 0;
+        int look = Math.Min(r.From, Math.Max((before + r.Corner.Start) / 2, r.Corner.Start - (int)(BrakeLookM / step)));
+        double? Brake(LapTrace t) => t.Brake[look] >= CornerCompare.BrakeOn ? null : CornerCompare.BrakeStart(t, look, r.Corner.Apex);
+        var vb = good.Select(Brake).OfType<double>().ToList();
+        if (vb.Count >= MinValidLaps && vb.Count * 2 > good.Count)
+        {
+            double mid = Median(vb);
+            Check(laps.Select(l => Brake(l.T)).OfType<double>().Select(b => (b - mid) * step).ToList(), Sd(vb) * step, 5, m => $"브레이크 {m:0}m 늦음");
+        }
+
+        // 무효가 되기 전까지 가장 느렸던 속도: 같은 구간의 유효 랩과 비교
+        static double Slowest(LapTrace t, int a, int b) { float v = float.MaxValue; for (int i = a; i <= b; i++) v = Math.Min(v, t.Speed[i]); return v; }
+        int end = (int)Median(laps.Select(l => (double)l.Off));
+        var speed = laps.Select(l => Slowest(l.T, Math.Min(r.From, l.Off), l.Off) - Median(good.Select(t => Slowest(t, Math.Min(r.From, l.Off), l.Off)))).ToList();
+        Check(speed, Sd(good.Select(t => Slowest(t, Math.Min(r.From, end), end)).ToList()), 3,
+            m => r != last ? $"속도 {m:0} km/h 높음" : end >= r.Corner.Apex ? $"코너 최저 속도 {m:0} km/h 높음" : $"들어갈 때 속도 {m:0} km/h 높음");
+
+        // 풀 스로틀 시점 (마지막 코너의 가장 느린 지점을 지나 무효가 된 랩만)
+        var vg = good.Select(t => FullThrottle(t, last)).OfType<int>().Select(i => (double)i).ToList();
+        if (vg.Count >= MinValidLaps && vg.Count * 2 > good.Count)
+        {
+            double mid = Median(vg);
+            Check(laps.Where(l => FullThrottle(l.T, last) is int f && f <= l.Off).Select(l => (mid - FullThrottle(l.T, last)!.Value) * step).ToList(), Sd(vg) * step, 8,
+                m => $"풀 스로틀 {m:0}m 일찍");
+        }
+        return found.OrderByDescending(f => f.Score).Take(2).Select(f => f.Text).ToList();
+    }
+
+    private static double Median(IEnumerable<double> values)
+    {
+        var v = values.Order().ToList();
+        return v.Count == 0 ? 0 : v.Count % 2 == 1 ? v[v.Count / 2] : (v[v.Count / 2 - 1] + v[v.Count / 2]) / 2;
     }
 
     /// <summary>

@@ -1,6 +1,6 @@
 'use strict';
 // ---------- 전체 기록 ----------
-// 고른 서킷·차량의 전체 기간: 요약 → 기록 추이(날짜별·랩별) → 코너별로 줄일 수 있는 시간 → 트랙 이탈 → 전체 랩(접어 둠)
+// 고른 서킷·차량의 전체 기간: 요약 → 기록 추이(날짜별·랩별) → 코너별로 줄일 수 있는 시간 → 코너별 무효 분석 → 전체 랩(접어 둠)
 tabs.records = (() => {
   const el = page('records', `
     <div class="filters"><span class="label">서킷</span><select class="trk" id="rTrack"></select><span class="label">차량</span><select class="wide" id="rCombo"></select>
@@ -185,7 +185,7 @@ tabs.records = (() => {
       row => tabs.analysis.goDate(me.track, me.car, row.d));
     // 지도를 먼저 채운다: 코너 이름(namesOf)을 지도 데이터로 붙이므로
     offFill(el, 'rOff', off, o.offtrack, (x, pts) => !x ? '' : pts.length
-      ? `랩이 무효가 된 위치 ${pts.length}번${x.since ? ` (${x.since}부터)` : ''}${x.aborted ? ` · 그중 다시 시작한 랩 ${x.aborted}번` : ''}` : '아직 기록된 트랙 이탈이 없습니다 (v0.14.0부터 기록).');
+      ? `랩이 무효가 된 위치 ${pts.length}번${x.since ? ` (${x.since}부터)` : ''}${x.aborted ? ` · 그중 다시 시작한 랩 ${x.aborted}번` : ''}. 까닭은 무효가 되기 전까지의 주행을 유효 랩과 견줘, 무효 랩 대부분에서 되풀이된 차이만 적습니다. 행을 누르면 지도에서 그 코너를 보여 줍니다.` : '아직 기록된 트랙 이탈이 없습니다 (v0.14.0부터 기록).');
     potFill(el, 'rPot', o.potential, '주행 기록이 있는 유효 랩이 있어야 계산할 수 있습니다.', off);
   }
   return { el, load, combo: true };
