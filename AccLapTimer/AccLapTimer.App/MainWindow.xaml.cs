@@ -3,6 +3,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Threading;
+using AccLapTimer.Core;
 using Microsoft.Web.WebView2.Core;
 
 namespace AccLapTimer.App;
@@ -18,6 +19,7 @@ public partial class MainWindow : Window
     private readonly AppServices _svc = App.Services;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private TimingWidget? _widget;
+    private OverlayWindow? _rel, _std;
     private bool _closing;
 
     public MainWindow()
@@ -35,7 +37,7 @@ public partial class MainWindow : Window
         _timer.Tick += (_, _) => Tick();
         _timer.Start();
         StateChanged += (_, _) => OnWindowStateChanged();
-        Closing += (_, _) => { _closing = true; SaveSize(); _widget?.Close(); };
+        Closing += (_, _) => { _closing = true; SaveSize(); _widget?.Close(); _rel?.Close(); _std?.Close(); };
 
         Tick();
         if (s.ShowWidget) SetWidget(true);
@@ -92,6 +94,40 @@ public partial class MainWindow : Window
         var timing = _svc.Timing.Update(st, DateTime.Now);      // 위젯이 닫혀 있어도 미니 섹터는 계속 잰다
         _widget?.Show(timing);
         _svc.DashTick(st, timing);
+        var s = _svc.Settings;
+        var race = _svc.OverlayTick();
+        var look = new OverlayLook(s.OverlaySize / 100.0, 1 - s.OverlayClear / 100.0, s.OverlayLap, s.OverlayTrend);
+        Overlay(ref _rel, true, s.OverlayRel, race, look);
+        Overlay(ref _std, false, s.OverlayStd, race, look);
+    }
+
+    /// <summary>간격표·순위표 창. 보일 것이 처음 생길 때 만들고, 표가 비면 숨긴다. 오른쪽 클릭으로 닫으면 설정도 끈다.</summary>
+    private void Overlay(ref OverlayWindow? w, bool relative, bool on, OverlayView v, OverlayLook look)
+    {
+        if (!on) { var old = w; w = null; old?.Close(); return; }
+        if (w == null)
+        {
+            if ((relative ? v.Rel : v.Std).Length == 0) return;
+            var made = w = new OverlayWindow(_svc.Settings, relative);
+            made.Closed += (_, _) =>
+            {
+                if (_closing || made != (relative ? _rel : _std)) return;      // 설정에서 끈 것
+                if (relative) { _rel = null; _svc.Settings.OverlayRel = false; } else { _std = null; _svc.Settings.OverlayStd = false; }
+                TrySave();
+                _svc.Web.NotifyChanged();
+            };
+        }
+        w.Show(v, look);
+    }
+
+    /// <summary>표를 기본 자리로 되돌린다.</summary>
+    public void ResetOverlay()
+    {
+        _svc.Settings.OverlayPos = [];
+        TrySave();
+        var (a, b) = (_rel, _std);
+        _rel = _std = null;
+        a?.Close(); b?.Close();
     }
 
     /// <summary>타이밍 위젯 열기·닫기. 다음에 켤 때도 같은 상태로 열리도록 설정에 남긴다.</summary>

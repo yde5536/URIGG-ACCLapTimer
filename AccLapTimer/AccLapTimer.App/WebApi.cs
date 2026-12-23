@@ -103,6 +103,8 @@ public sealed class WebApi(AppServices svc, MainWindow win)
             update = new { status = u.Status, available = u.Available?.Version.ToString(), busy = u.Busy },
             ledEnabled = s.LedEnabled, ledClock = s.LedClock, ledBrightness = s.LedBrightness, ledRotate = s.LedRotate, ledZigzag = s.LedZigzag, ledIdleDemo = s.LedIdleDemo,
             ledOff = s.LedOff, ledArt = s.LedArt.Keys,
+            overlayRel = s.OverlayRel, overlayStd = s.OverlayStd, overlayCars = s.OverlayCars, overlaySize = s.OverlaySize, overlayClear = s.OverlayClear,
+            overlayLap = s.OverlayLap, overlayTrend = s.OverlayTrend, overlayDemo = svc.OverlayDemoOn, overlayStatus = svc.Broadcast.Status,
             dashEnabled = s.DashEnabled, port = s.DashPort, lanError = _lanError, lan,
         });
     }
@@ -148,6 +150,13 @@ public sealed class WebApi(AppServices svc, MainWindow win)
             case "ledZigzag": s.LedZigzag = v.GetBoolean(); break;
             case "ledRotate": s.LedRotate = v.GetInt32() & 3; break;
             case "ledBrightness": s.LedBrightness = Math.Clamp(v.GetInt32(), 5, 100); break;
+            case "overlayRel": s.OverlayRel = v.GetBoolean(); if (s.OverlayRel) svc.OverlayDemo(true); break;
+            case "overlayStd": s.OverlayStd = v.GetBoolean(); if (s.OverlayStd) svc.OverlayDemo(true); break;
+            case "overlayCars": s.OverlayCars = Math.Clamp(v.GetInt32(), 1, 5); break;
+            case "overlaySize": s.OverlaySize = Math.Clamp(v.GetInt32(), 60, 200); break;
+            case "overlayClear": s.OverlayClear = Math.Clamp(v.GetInt32(), 0, 100); break;
+            case "overlayLap": s.OverlayLap = v.GetBoolean(); break;
+            case "overlayTrend": s.OverlayTrend = v.GetBoolean(); break;
             case "widget": win.SetWidget(v.GetBoolean()); return null;
             case "autoStart":
                 try { AutoStart.Set(v.GetBoolean()); }
@@ -202,6 +211,8 @@ public sealed class WebApi(AppServices svc, MainWindow win)
                 svc.Settings.Save(); svc.Led.Reload();
                 return null;
             }
+            case "overlayDemo": svc.OverlayDemo(); return null;
+            case "overlayReset": win.ResetOverlay(); return null;
             case "ledDemo": svc.Led.Demo(b.GetProperty("name").GetString() ?? ""); return null;
             case "update": return await Update();
             case "changeDb": return ChangeDb();

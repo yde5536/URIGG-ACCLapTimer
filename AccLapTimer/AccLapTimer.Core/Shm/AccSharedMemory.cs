@@ -12,7 +12,7 @@ public sealed record AccTelemetry(
     float AirTemp, float RoadTemp, int Grip, float Rain, int Flag, float Kmh,
     float SessionLeftMs, int GameDeltaMs, int EstimatedMs, int LastMs, int BestMs, int ActiveCars, float X, float Z,
     float Y = 0, CarSpot[]? Others = null, bool InPitLane = false,
-    int YellowSectors = 0, bool RedFlag = false, float[]? Damage = null);
+    int YellowSectors = 0, bool RedFlag = false, float[]? Damage = null, int MyCarId = -1);
 
 /// <summary>다른 차 한 대의 위치 (m). 옆 차 알림에 쓴다.</summary>
 public readonly record struct CarSpot(float X, float Y, float Z, int Id = 0);
@@ -149,7 +149,7 @@ public sealed class AccSharedMemory : IDisposable
             Surname: WStr(st, AccLayout.Static.PlayerSurname),
             Tele: ParseTele(phy, gfx, st, F(gfx, coord), F(gfx, coord + 8)) with
             {
-                Y = F(gfx, coord + 4), Others = OtherCars(gfx, active, idx),
+                MyCarId = player, Y = F(gfx, coord + 4), Others = OtherCars(gfx, active, idx),
                 InPitLane = I(gfx, AccLayout.Graphics.IsInPitLane) != 0 || I(gfx, AccLayout.Graphics.IsInPit) != 0,
                 YellowSectors = Enumerable.Range(0, 3).Sum(k => I(gfx, AccLayout.Graphics.GlobalYellow1 + k * 4) != 0 ? 1 << k : 0),
                 RedFlag = I(gfx, AccLayout.Graphics.GlobalRed) != 0,

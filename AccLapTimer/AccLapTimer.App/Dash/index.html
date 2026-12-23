@@ -38,7 +38,8 @@ body{color:#F4F4F6;font-family:'Noto Sans KR',system-ui,sans-serif}
 .page.off{opacity:0;visibility:hidden;pointer-events:none;transition:transform .28s ease,opacity .28s ease,visibility 0s .28s}
 #p1{grid-template-columns:1fr .9fr 1fr}
 #p2{grid-template-columns:1.9fr 1fr}
-#p4{grid-template-columns:1fr}
+#p4{container-type:size;grid-template-columns:1.12fr 1fr;align-items:start}
+#p5{grid-template-columns:1fr}
 /* 탭 3 타이밍: PC 타이밍 위젯(중계 화면 퀄리파잉 그래픽)과 같은 모양을 크게 */
 /* 타이밍 탭: 화면(탭 영역)을 꽉 채운다. 글자는 가로·세로 중 좁은 쪽에 맞춰 커지고, 남는 높이는 칸들이 나눠 가진다 */
 #p3{container-type:size}
@@ -61,6 +62,17 @@ body{color:#F4F4F6;font-family:'Noto Sans KR',system-ui,sans-serif}
 .tw-sec .bar{height:calc(1.8*var(--u));background:#3A3C43;margin:0 1px}
 .tw-note:empty{display:none}
 .tw-note{flex:none;margin-top:calc(3*var(--u));text-align:center;font-size:calc(3.4*var(--u));color:#9A9CA5}
+.ov{--r:min(calc(100cqh/var(--n,9)),6.4cqw);background:#25262C;border-radius:calc(.8*var(--u));overflow:hidden;min-width:0;font-weight:700}
+.ov-h{display:flex;justify-content:space-between;background:#1B1C21;color:#D4D5D9;font-size:calc(.5*var(--r));padding:calc(.14*var(--r)) calc(.4*var(--r));line-height:1.4}
+.ov-r{display:flex;align-items:center;height:var(--r);border-top:1px solid #1B1C21;font-size:calc(.68*var(--r));white-space:nowrap}
+.ov-r.jump{border-top:calc(.14*var(--r)) solid #000}
+.ov-r>*{flex:none}.ov-p{width:calc(1.15*var(--r));align-self:stretch;display:flex;align-items:center;justify-content:center;background:#3B3D44;color:#fff}.ov-p.l{background:#E10600}
+.ov-c{width:calc(.16*var(--r));align-self:stretch}.ov-n{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;padding-left:calc(.32*var(--r));line-height:1.3}
+.ov-l{width:calc(2.25*var(--r));text-align:right;color:#D4D5D9}.ov-g{width:calc(1.75*var(--r));text-align:right;padding-right:calc(.3*var(--r))}.ov-t{width:calc(1.1*var(--r));font-size:calc(.54*var(--r));text-align:right;padding-right:calc(.3*var(--r))}
+.ov-r.me{background:#F4F4F6;color:#17181C}.ov-r.me .ov-p{background:#17181C}.ov-r.me .ov-l{color:#17181C}
+.ov-r.up .ov-n{color:#FF8A70}.ov-r.dn .ov-n{color:#79B0FF}
+.ov-pit{background:#2F7DFF;color:#fff;border-radius:3px;font-size:calc(.44*var(--r));padding:0 calc(.24*var(--r));font-family:'Noto Sans KR',sans-serif}
+#p4 .none{grid-column:1/-1;align-self:center;text-align:center;font-size:calc(3.6*var(--u));color:#9A9CA5}
 .page.off.before{transform:translateX(-6%)}
 .page.off.after{transform:translateX(6%)}
 #mapbox{cursor:zoom-in}
@@ -163,7 +175,7 @@ body{color:#F4F4F6;font-family:'Noto Sans KR',system-ui,sans-serif}
 <div id="top">
   <div id="pit">PIT</div>
   <div id="leds"></div>
-  <div id="dots"><div class="on"></div><div></div><div></div></div>
+  <div id="dots"><div class="on"></div><div></div><div></div><div></div></div>
 </div>
 
 <div id="pages">
@@ -251,8 +263,11 @@ body{color:#F4F4F6;font-family:'Noto Sans KR',system-ui,sans-serif}
     </div>
   </div>
 
-  <!-- 탭 4: 지도만 크게 (탭 2의 지도를 누르면) -->
-  <div class="page off after" id="p4">
+  <!-- 탭 4: 순위 (PC 오버레이와 같은 표) -->
+  <div class="page off after" id="p4"></div>
+
+  <!-- 탭 5: 지도만 크게 (탭 2의 지도를 누르면) -->
+  <div class="page off after" id="p5">
     <div id="mapbox3">
       <svg id="map3" class="trkmap" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
         <path class="t0" fill="none" stroke="#3A3D46" stroke-width="30" stroke-linejoin="round"></path>
@@ -320,9 +335,9 @@ for (let i = 0; i < 3; i++) {
 }
 
 // ---- 탭 전환 (스와이프 · 점 누르기) ----
-// 탭 1 주행 · 탭 2 트랙 · 탭 3 타이밍은 옆으로 쓸어 넘긴다. 탭 2의 지도를 누르면 확대되며 탭 4(지도만 크게)로, 탭 4를 누르거나 쓸면 다시 탭 2로.
-const PAGES = 3;         // 쓸어서 넘기는 탭: 주행 · 트랙 · 타이밍. 탭 4(지도만 크게)는 트랙 탭의 지도를 눌러서만 간다
-const ALL = 4;
+// 탭 1 주행 · 탭 2 트랙 · 탭 3 타이밍 · 탭 4 순위는 옆으로 쓸어 넘긴다. 탭 2의 지도를 누르면 확대되며 탭 5(지도만 크게)로, 탭 5를 누르거나 쓸면 다시 탭 2로.
+const PAGES = 4;         // 쓸어서 넘기는 탭: 주행 · 트랙 · 타이밍 · 순위. 탭 5(지도만 크게)는 트랙 탭의 지도를 눌러서만 간다
+const ALL = 5;
 let page = Number(new URLSearchParams(location.search).get('page') || localStorage.getItem('dashPage') || 1);
 if (!(page >= 1 && page <= ALL)) page = 1;
 function showPage(p) {
@@ -334,14 +349,14 @@ function showPage(p) {
     el.classList.toggle('before', i < p);
     el.classList.toggle('after', i > p);
   }
-  [...$('dots').children].forEach((d, i) => d.classList.toggle('on', i + 1 === (p === 4 ? 2 : p)));
-  $('frame').classList.toggle('maponly', p === 4);   // 지도 탭: 아래 숫자 줄(TC·ABS·연료 등)을 숨기고 지도를 크게
+  [...$('dots').children].forEach((d, i) => d.classList.toggle('on', i + 1 === (p === 5 ? 2 : p)));
+  $('frame').classList.toggle('maponly', p >= 4);   // 지도 탭: 아래 숫자 줄(TC·ABS·연료 등)을 숨기고 지도를 크게
   $('frame').classList.toggle('timingonly', p === 3);   // 타이밍 탭: 타이밍 위젯만 (변속 표시등·아래 숫자 줄 숨김)
 }
 showPage(page);
 let swiped = 0;   // 쓸어 넘긴 직후의 누름(click)은 지도 확대로 치지 않는다
 function swipe(dx) {
-  if (page === 4) { zoomMap(false); swiped = Date.now(); return; }   // 지도 탭에서 쓸면 트랙 탭으로 돌아간다
+  if (page === 5) { zoomMap(false); swiped = Date.now(); return; }   // 지도 탭에서 쓸면 트랙 탭으로 돌아간다
   swiped = Date.now(); showPage(Math.max(1, Math.min(PAGES, page + (dx < 0 ? 1 : -1))));
 }
 let touch = null;
@@ -355,9 +370,9 @@ document.addEventListener('touchend', (e) => {
 let mouse = null;   // PC 브라우저에서 시험할 때 (마우스 끌기)
 document.addEventListener('mousedown', (e) => { mouse = e.clientX; });
 document.addEventListener('mouseup', (e) => { if (mouse != null && Math.abs(e.clientX - mouse) > 50) swipe(e.clientX - mouse); mouse = null; });
-$('dots').addEventListener('click', () => { if (page === 4) zoomMap(false); else showPage(page % PAGES + 1); });
+$('dots').addEventListener('click', () => { if (page === 5) zoomMap(false); else showPage(page % PAGES + 1); });
 
-// 탭 2 지도 ↔ 탭 4: 작은 지도 자리에서 화면 가득 커지고, 돌아갈 때는 그 자리로 줄어든다
+// 탭 2 지도 ↔ 탭 5: 작은 지도 자리에서 화면 가득 커지고, 돌아갈 때는 그 자리로 줄어든다
 let zooming = false;
 function zoomRect(from, to) {
   const s = Math.max(0.2, Math.min(from.width / to.width, from.height / to.height));
@@ -365,15 +380,15 @@ function zoomRect(from, to) {
 }
 function zoomMap(open) {
   if (zooming || (open && Date.now() - swiped < 400)) return;
-  const p3 = $('p4');
-  if ((open && page !== 2) || (!open && page !== 4)) return;
+  const p3 = $('p5');
+  if ((open && page !== 2) || (!open && page !== 5)) return;
   zooming = true;
   // 탭 3에서는 아래 숫자 줄이 사라져 지도 자리가 커지므로, 바뀐 뒤의 크기로 계산한다
   const box = () => $('mapbox').getBoundingClientRect(), area = () => $('pages').getBoundingClientRect();
   if (open) {
     const from = box();
     p3.style.transition = 'none'; p3.style.opacity = '0';
-    showPage(4);
+    showPage(5);
     p3.style.transform = zoomRect(from, area());
     void p3.offsetWidth;
     p3.style.transition = 'transform .38s cubic-bezier(.2,.8,.2,1), opacity .22s ease';
@@ -489,7 +504,7 @@ function render(f) {
   const live = f.state === 'live' || f.state === 'pause';
   const msg = { wait: ['ACC 대기 중', '게임을 켜면 자동으로 연결됩니다'], menu: ['메뉴', '주행을 시작하면 값이 나옵니다'], replay: ['리플레이', '주행을 시작하면 값이 나옵니다'] }[f.state];
   $('banner').style.display = msg ? 'block' : 'none';
-  if (msg) { renderTiming(null, msg[0]); set('bannerT', msg[0]); set('bannerS', msg[1]); setShift(false); leds.forEach((l) => { l.style.background = '#1E1F24'; l.style.boxShadow = 'none'; }); return; }
+  if (msg) { renderTiming(null, msg[0]); renderRace(null); set('bannerT', msg[0]); set('bannerS', msg[1]); setShift(false); leds.forEach((l) => { l.style.background = '#1E1F24'; l.style.boxShadow = 'none'; }); return; }
   if (!live) return;
 
   // 변속 표시등: 최대 rpm의 72%부터 켜지기 시작해 96%에서 모두 파랗게 깜빡인다
@@ -545,6 +560,7 @@ function render(f) {
   });
 
   renderTiming(f.timing, '');
+  renderRace(f.race);
 
   // 보조 장치 · 연료
   set('tc', String(f.tc)); set('tcc', String(f.tcCut)); set('abs', String(f.abs));
@@ -635,6 +651,22 @@ function renderTiming(t, note) {
     twSecs[i].n.style.color = c || (st === 'done' ? TW.white : TW.off);
     twSecs[i].bar.style.background = c || (st === 'done' ? TW.sub : TW.offBar);
   });
+}
+
+// ---- 순위 탭: PC 오버레이와 같은 간격표와 순위표 ----
+const escHtml = (s) => String(s).replace(/[&<>"]/g, (c) => '&#' + c.charCodeAt(0) + ';');
+let raceHtml = '';
+function raceTable(title, note, rows, trend) {
+  return '<div class="ov num"><div class="ov-h"><span>' + title + '</span><span>' + escHtml(note) + '</span></div>' + rows.map((r) => !r.n ? '<div class="ov-r"></div>'
+    : '<div class="ov-r' + (r.me ? ' me' : r.lap > 0 ? ' up' : r.lap < 0 ? ' dn' : '') + (r.jump ? ' jump' : '') + '"><span class="ov-p' + (r.p === 1 && !r.me ? ' l' : '') + '">' + (r.p || '') + '</span>'
+    + '<span class="ov-c" style="background:' + teamColor(r.c) + '"></span><span class="ov-n">' + escHtml(r.n) + '</span>'
+    + '<span class="ov-l">' + (r.pit ? '<span class="ov-pit">피트</span>' : r.l != null ? lapTime(r.l) : '') + '</span><span class="ov-g">' + escHtml(r.g) + '</span>'
+    + (trend ? '<span class="ov-t" style="color:' + (r.ok ? '#1ED760' : '#FF6B6B') + '">' + (r.t == null ? '' : (r.t < 0 ? '−' : '+') + Math.abs(r.t).toFixed(1)) + '</span>' : '') + '</div>').join('') + '</div>';
+}
+function renderRace(v) {
+  if (page !== 4) return;
+  const h = v ? raceTable('앞뒤 차', v.relNote, v.rel, true) + raceTable('순위', v.stdNote, v.std, false) : '<div class="none">다른 차와 함께 달리는 세션에서 나옵니다</div>';
+  if (h !== raceHtml) { raceHtml = h; $('p4').innerHTML = h; if (v) $('p4').style.setProperty('--n', Math.max(v.rel.length, v.std.length) + 1.6); }
 }
 
 function set2(el, v) { if (el.textContent !== v) el.textContent = v; }

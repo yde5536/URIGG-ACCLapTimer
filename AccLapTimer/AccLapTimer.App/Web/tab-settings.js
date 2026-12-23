@@ -14,6 +14,18 @@ tabs.settings = (() => {
       ${opt('pbSound', '개인 최고 갱신 시 알림음', '', '<button class="btn pc" data-do="chime">미리 듣기</button>')}
       ${opt('purpleSound', '퍼플 섹터 알림음', '', '<button class="btn pc" data-do="purple">미리 듣기</button>')}
     </div>
+    <div class="panel gap"><h2>순위와 간격 오버레이</h2>
+      ${opt('overlayRel', '간격표', '트랙에서 내 앞뒤에 있는 차')}
+      ${opt('overlayStd', '순위표', '1~3위와 내 앞뒤 순위')}
+      <div class="opt pc"><div><div class="t">앞뒤로 보일 차</div></div><div class="btns" id="stOvN">${[1, 2, 3, 4, 5].map(n => `<button class="btn sm" data-ovn="${n}" aria-label="앞뒤로 ${n}대">${n}대</button>`).join('')}</div></div>
+      <div class="opt pc"><div><div class="t">크기</div></div><input type="range" data-ov="overlaySize" min="60" max="200" step="5" aria-label="표 크기"><span class="mono" style="width:44px;text-align:right"></span></div>
+      <div class="opt pc"><div><div class="t">배경 투명도</div></div><input type="range" data-ov="overlayClear" min="0" max="100" step="5" aria-label="배경 투명도"><span class="mono" style="width:44px;text-align:right"></span></div>
+      ${opt('overlayLap', '랩타임 보이기', '')}
+      ${opt('overlayTrend', '좁혀지는 속도 보이기', '')}
+      <div class="opt pc"><div><div class="t">자리 맞추기</div><div class="d">예시 표가 1분 동안 뜹니다. 끌어서 옮기고 오른쪽 클릭으로 닫습니다.</div></div>
+        <button class="btn" id="stOvDemo"></button><button class="btn" data-do="overlayReset">기본 자리로</button></div>
+      <div class="muted" id="stOvLink" style="font-size:13px;margin-top:12px" hidden></div>
+    </div>
     <div class="panel gap"><h2>휴대폰·태블릿 연결</h2>
       ${opt('dashEnabled', '다른 기기에서 접속 허용', '')}
       <div class="warn" id="stLanError" hidden></div>
@@ -94,6 +106,24 @@ tabs.settings = (() => {
   }
   for (const b of $$('[data-qr]', el)) b.onclick = () => { qrOpen = qrOpen === b.dataset.qr ? null : b.dataset.qr; showQr(); };
   $('#stPortApply', el).onclick = async () => { await set('port', $('#stPort', el).value); load(); };
+
+  // ---- 순위와 간격 오버레이 ----
+  for (const b of $$('[data-ovn]', el)) b.onclick = async () => { await set('overlayCars', +b.dataset.ovn); load(); };
+  const ovShow = i => { i.nextElementSibling.textContent = i.value + '%'; };
+  for (const i of $$('[data-ov]', el)) { i.oninput = () => { ovShow(i); set(i.dataset.ov, +i.value); }; i.onchange = load; }   // 끄는 동안 바로 바뀌어 보이게
+  let ovTimer = 0;
+  $('#stOvDemo', el).onclick = async () => {
+    if (!settings.overlayRel && !settings.overlayStd) { toast('간격표나 순위표를 먼저 켜 주세요.'); return; }
+    await act('overlayDemo'); load();
+  };
+  function ovLoad(s) {
+    for (const b of $$('[data-ovn]', el)) b.classList.toggle('primary', +b.dataset.ovn === s.overlayCars);
+    for (const i of $$('[data-ov]', el)) { if (document.activeElement !== i) i.value = s[i.dataset.ov]; ovShow(i); }
+    $('#stOvDemo', el).textContent = s.overlayDemo ? '예시 끄기' : '예시 띄우기';
+    const l = $('#stOvLink', el); l.hidden = !s.overlayStatus; l.textContent = s.overlayStatus;
+    clearTimeout(ovTimer);
+    if (s.overlayDemo || s.overlayStatus) ovTimer = setTimeout(() => { if (current === 'settings' && !document.hidden) load(); }, 3000);
+  }
 
   // ---- LED 패널 미리보기: 설정을 보고 있는 동안만 받는다 ----
   // [끄는 이름(없으면 늘 켜짐), 제목, [[시연, 버튼 글자]…]]
@@ -204,6 +234,7 @@ tabs.settings = (() => {
     if (document.activeElement !== bright) bright.value = s.ledBrightness;
     $('#stLedBrightV', el).textContent = bright.value + '%';
     for (const i of $$('[data-mod]', el)) i.checked = !s.ledOff.includes(i.dataset.mod);
+    ovLoad(s);
     $('#stDb', el).textContent = s.dbPath;
     for (const i of $$('input[data-set]', el)) {
       const v = s[i.dataset.set];

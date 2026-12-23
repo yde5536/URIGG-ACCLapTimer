@@ -14,7 +14,7 @@ using System.Text;
 using AccLapTimer.Core.Shm;
 
 int laps = 4; double speed = 25; bool cumulative = false; string track = "monza", car = "ferrari_296_gt3";
-bool restarts = false, traffic = false;
+bool restarts = false, traffic = false; int udpPort = 0; bool practice = false;
 for (int i = 0; i < args.Length; i++)
 {
     switch (args[i])
@@ -25,6 +25,8 @@ for (int i = 0; i < args.Length; i++)
         case "--track": track = args[++i]; break;
         case "--car": car = args[++i]; break;
         case "--traffic": traffic = true; break;     // 옆 차 알림 확인용: 왼쪽과 오른쪽으로 번갈아 붙는 차 한 대
+        case "--race": udpPort = int.Parse(args[++i]); break;   // 이 포트로 방송용 연결을 받아 20대 레이스를 흉내 낸다 (비밀번호 "test")
+        case "--practice": practice = true; break;              // --race와 함께: 레이스 대신 연습 세션
         case "--restarts": restarts = true; break;   // 랩 2는 유효인 채로, 랩 3은 무효가 된 뒤 한 번씩 차고로 돌아가 다시 시작
     }
 }
@@ -60,6 +62,7 @@ void Idle(double seconds, int status)
 
 var path = TrackPath.Build();
 var rnd = new Random(7);
+FakeRace? race = null;
 try
 {
     Console.WriteLine("메뉴 상태 (3초)");
@@ -67,7 +70,8 @@ try
 
     W(st, AccLayout.Static.Track, track); W(st, AccLayout.Static.CarModel, car);
     W(st, AccLayout.Static.PlayerName, "Test"); W(st, AccLayout.Static.PlayerSurname, "Driver"); I(st, AccLayout.Static.SectorCount, 3);
-    I(gfx, AccLayout.Graphics.Session, 0);
+    I(gfx, AccLayout.Graphics.Session, udpPort > 0 && !practice ? 2 : 0);
+    if (udpPort > 0) { I(gfx, AccLayout.Graphics.PlayerCarId, FakeRace.Me); I(gfx, AccLayout.Graphics.CarId, FakeRace.Me); race = new FakeRace(udpPort, speed, practice); }
     I(gfx, AccLayout.Graphics.ILastTime, AccLayout.InvalidTime); I(gfx, AccLayout.Graphics.IBestTime, AccLayout.InvalidTime);
     I(gfx, AccLayout.Graphics.IsValidLap, 1);
     I(gfx, AccLayout.Graphics.ActiveCars, 1);
@@ -151,6 +155,7 @@ try
             }
             if (t >= lapMs) break;
             double p = profile.PositionAt(t);
+            if (race != null) { race.MyU = lap + p; I(gfx, AccLayout.Graphics.RacePosition, race.MyPosition); }
             var (x, z) = path.At(p);
             int sec = p < 0.33 ? 0 : p < 0.70 ? 1 : 2;
             if (sec != sector)
@@ -184,7 +189,7 @@ try
         // 결승선 통과: 완주 랩 수와 직전 랩타임 갱신
         completed++;
         best = Math.Min(best, lapMs);
-        I(gfx, AccLayout.Graphics.CompletedLaps, completed); I(gfx, AccLayout.Graphics.RacePosition, 1);
+        I(gfx, AccLayout.Graphics.CompletedLaps, completed); I(gfx, AccLayout.Graphics.RacePosition, race?.MyPosition ?? 1);
         I(gfx, AccLayout.Graphics.ILastTime, lapMs); I(gfx, AccLayout.Graphics.IBestTime, best);
         I(gfx, AccLayout.Graphics.LastSectorTime, sectors[2]);
         I(gfx, AccLayout.Graphics.CurrentSectorIndex, 0);
@@ -199,7 +204,7 @@ try
 }
 finally
 {
-    phyPage.Dispose(); gfxPage.Dispose(); stPage.Dispose();
+    race?.Dispose(); phyPage.Dispose(); gfxPage.Dispose(); stPage.Dispose();
     Console.WriteLine("가짜 ACC 종료 (기록기는 약 5초 뒤 게임 종료를 감지해야 함)");
 }
 return 0;

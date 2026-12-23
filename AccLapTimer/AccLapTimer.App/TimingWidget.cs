@@ -143,7 +143,7 @@ public sealed class TimingWidget : Window
     private static Brush PaceBrush(Pace p) => p switch { Pace.Purple => PurpleB, Pace.Green => GreenB, Pace.Yellow => YellowB, _ => OffText };
 
     /// <summary>차 브랜드 색 (머리 아래 줄). 모르는 차는 앱 파란색.</summary>
-    private static Brush TeamColor(string car)
+    internal static Brush TeamColor(string car)
     {
         string c = car.ToLowerInvariant();
         string hex = c switch

@@ -98,7 +98,7 @@ public sealed class DashTrack
 /// <summary>대시보드 한 프레임(JSON)을 만든다. 기록기의 상태·차 상태·타이밍 위젯 계산을 합친다.</summary>
 public static class DashFrame
 {
-    public static string Build(LiveState s, AccTelemetry? t, TimingView? tv, DashTrack? track)
+    public static string Build(LiveState s, AccTelemetry? t, TimingView? tv, DashTrack? track, OverlayView? race = null)
     {
         bool driving = s.State is GameState.Live or GameState.Pause && t != null;
         if (!driving)
@@ -152,7 +152,20 @@ public static class DashFrame
             grip = AccLayout.GripName(t.Grip), rain = Math.Round(t.Rain, 2), flag = AccLayout.FlagName(t.Flag),
             car,
             timing = Timing(tv),
+            race = Race(race),
         });
+    }
+
+    /// <summary>오버레이와 같은 표 (대시보드 순위 탭).</summary>
+    private static object? Race(OverlayView? v)
+    {
+        if (v == null || v.Rel.Length == 0) return null;
+        static object[] Rows(OvRow[] a) => [.. a.Select(r => new
+        {
+            p = r.Pos, n = r.Name, c = r.Car, l = r.LapMs, g = r.Gap, t = r.Trend is float t && Math.Abs(t) >= 0.05f ? Math.Round(t, 1) : (double?)null, ok = r.TrendGood,
+            lap = r.Lap, pit = r.Pit, me = r.Me, jump = r.Jump,
+        })];
+        return new { rel = Rows(v.Rel), std = Rows(v.Std), relNote = v.RelNote, stdNote = v.StdNote };
     }
 
     /// <summary>타이밍 위젯과 같은 내용 (대시보드 타이밍 탭).</summary>

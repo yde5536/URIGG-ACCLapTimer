@@ -31,6 +31,14 @@ public sealed class AppSettings
 
     /// <summary>LED 스레드가 읽는 사본. 설정이 바뀔 때마다 새로 만든다.</summary>
     public LedOptions LedOptions() => new(LedOff.ToHashSet(), LedArt.Where(a => a.Value?.Ok == true).ToDictionary(a => a.Key, a => a.Value));
+    public bool OverlayRel { get; set; }              // 간격표 (앞뒤 차)
+    public bool OverlayStd { get; set; }              // 순위표
+    public int OverlayCars { get; set; } = 3;         // 앞뒤로 보일 차 수
+    public int OverlaySize { get; set; } = 100;       // %
+    public int OverlayClear { get; set; } = 20;       // 배경 투명도 %
+    public bool OverlayLap { get; set; } = true;
+    public bool OverlayTrend { get; set; } = true;
+    public Dictionary<string, double[]> OverlayPos { get; set; } = [];   // 창 → [가로, 세로, 오른쪽 끝 기준인지, 아래 끝 기준인지]
     public double? WidgetLeft { get; set; }
     public double? WidgetTop { get; set; }
     public double? WindowWidth { get; set; }
@@ -75,6 +83,8 @@ public sealed class AppServices : IDisposable
     public TimingBoard Timing { get; private set; } = null!;
     public WebServer Web { get; } = new(WebFiles());
     public LedService Led { get; }
+    public RaceBoard Race { get; } = new();
+    public BcClient Broadcast { get; }
 
     private volatile TimingView? _dashTiming;
     private volatile DashTrack? _dashTrack;
@@ -98,7 +108,37 @@ public sealed class AppServices : IDisposable
         OpenStore(Settings.DbPath);
         Led = new LedService(Settings, clock => new LedInput(Recorder.State, Recorder.Telemetry, _dashTiming, DateTime.Now, clock),
             () => Web.LedClients > 0);
+        Broadcast = new BcClient(Race, () => (Settings.OverlayRel || Settings.OverlayStd || Web.DashClients > 0) && RacingNow);
         StartWeb();
+    }
+
+    /// <summary>다른 차와 함께 달리는 세션을 주행 중인지. 핫랩처럼 혼자 달리는 세션에서는 표를 띄우지 않는다.</summary>
+    private bool RacingNow => Recorder.State is { State: GameState.Live or GameState.Pause, Session: "PRACTICE" or "QUALIFY" or "RACE" };
+
+    private volatile OverlayView _overlay = OverlayView.None;
+    private int _overlayAt;
+    private DateTime _overlayDemo;
+
+    /// <summary>자리를 맞출 수 있게 예시 표를 잠깐 띄운다. 이미 떠 있으면 끈다.</summary>
+    public void OverlayDemo(bool? on = null) =>
+        _overlayDemo = on ?? _overlayDemo < DateTime.Now ? DateTime.Now.AddSeconds(on == true ? 15 : 60) : default;
+    public bool OverlayDemoOn => _overlayDemo > DateTime.Now;
+
+    /// <summary>오버레이에 그릴 표. 화면 타이머가 0.1초마다 부르고, 계산은 0.3초마다 한다 (숫자가 너무 자주 바뀌면 읽기 어렵다).</summary>
+    public OverlayView OverlayTick()
+    {
+        if (RacingNow)
+        {
+            if (_overlayAt++ % 3 == 0)
+            {
+                var t = Recorder.Telemetry;
+                int left = t is { SessionLeftMs: > 0 } ? (int)(t.SessionLeftMs / 1000) : 0;
+                string note = left <= 0 ? "" : left >= 3600 ? $"{left / 3600}:{left / 60 % 60:00}:{left % 60:00}" : $"{left / 60}:{left % 60:00}";
+                _overlay = Broadcast.Connected ? Race.View(t?.MyCarId ?? -1, Settings.OverlayCars, note) : OverlayView.None;
+            }
+        }
+        else if (_overlayAt > 0) { _overlay = OverlayView.None; _overlayAt = 0; Race.Reset(); }
+        return _overlay.Rel.Length == 0 && OverlayDemoOn ? RaceBoard.Demo(Settings.OverlayCars) : _overlay;
     }
 
     private void OpenStore(string path)
@@ -173,7 +213,7 @@ public sealed class AppServices : IDisposable
     {
         if (Settings.DashKey.Length < 6) { Settings.DashKey = WebServer.NewKey(); Settings.Save(); }
         Web.Key = Settings.DashKey;
-        Web.DashSource = () => DashFrame.Build(Recorder.State, Recorder.Telemetry, _dashTiming, _dashTrack);
+        Web.DashSource = () => DashFrame.Build(Recorder.State, Recorder.Telemetry, _dashTiming, _dashTrack, _overlay);
         Web.LiveSource = () => WebData.Live(Recorder.State, Settings.ShowWidget);
         Web.LedSource = Led.PreviewJson;
         Web.StartLocal();
@@ -249,6 +289,7 @@ public sealed class AppServices : IDisposable
     public void Dispose()
     {
         Led.Dispose();
+        Broadcast.Dispose();
         Web.Dispose();
         Recorder.Dispose();
     }
