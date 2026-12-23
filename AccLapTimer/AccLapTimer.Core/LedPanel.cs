@@ -175,16 +175,26 @@ public sealed class LedPanel
             else if (t.PitLimiter && On("limiter")) DrawPit(img, now);
             else if (LowFuel(s, t) && now % FuelEverySec < FuelShowSec && On("fuel")) DrawFuel(img, now);
             else if (On("gear")) DrawGear(img, t);
-            if (flag.Length > 0) { img.Border(FlagColor(flag)); img.Label = FlagLabel(flag) + " + " + img.Label; }
+            if (flag.Length > 0) { Frame(img, FlagColor(flag), !beside); img.Label = FlagLabel(flag) + " + " + img.Label; }
             else if (!beside && now < _sectorUntil && _sectorPace != Pace.None && On("sector"))
             {
-                img.Border(_sectorPace == Pace.Purple ? Purple : _sectorPace == Pace.Green ? Green : Red);
+                Frame(img, _sectorPace == Pace.Purple ? Purple : _sectorPace == Pace.Green ? Green : Red, true);
                 img.Label = (_sectorPace == Pace.Yellow ? "섹터 느림" : "섹터 빠름") + " + " + img.Label;
             }
             else if (!beside && t.YellowSectors != 0) DrawYellowSectors(img, t.YellowSectors);
             if (img.Label.EndsWith(" + ")) img.Label = img.Label[..^3];        // 안쪽에 보일 것이 없을 때 (기어를 껐을 때)
         }
         return img;
+    }
+
+    /// <summary>테두리를 두른다. 안쪽 그림이 테두리와 같은 색이면 한 덩어리로 보이므로 어둡게 한다 (하얀 테두리 안의 하얀 숫자 → 회색).</summary>
+    private static void Frame(LedImage img, (byte R, byte G, byte B) c, bool dimSame)
+    {
+        if (dimSame)
+            for (int y = 1; y < LedImage.Size - 1; y++)
+                for (int x = 1; x < LedImage.Size - 1; x++)
+                    if (img.At(x, y) == c) img.Set(x, y, ((byte)(c.R * 0.35), (byte)(c.G * 0.35), (byte)(c.B * 0.35)));
+        img.Border(c);
     }
 
     /// <summary>달라진 순간을 기억한다: 랩 무효, 섹터 통과, 깃발.</summary>

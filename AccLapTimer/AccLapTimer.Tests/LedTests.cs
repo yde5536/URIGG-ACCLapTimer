@@ -97,6 +97,26 @@ public class LedTests
     }
 
     [Fact]
+    public void GearInsideFlagFrame_DoesNotMergeWithFrame()
+    {
+        // 하얀 깃발 테두리 안의 하얀 숫자가 한 덩어리로 보이던 문제: 숫자는 켜져 있되 테두리와 다른 색이어야 한다
+        var p = new LedPanel();
+        LedImage img = new();
+        for (double t = 0; t < 4; t += 0.05) img = p.Next(LedDemo.Input("white", t, At), t);
+        Assert.Contains("하얀 깃발 + 기어 5", img.Label);
+        Assert.Equal(((byte)255, (byte)255, (byte)255), img.At(0, 0));
+        Assert.Equal(((byte)89, (byte)89, (byte)89), img.At(1, 1));
+        Assert.Equal(((byte)0, (byte)0, (byte)0), img.At(4, 2));
+        // 최대 회전수에 가까워 숫자가 노래져도 노란 테두리와 섞이지 않는다
+        var i = LedDemo.Input("yellow", 4, At);
+        i = i with { Tele = i.Tele! with { Rpm = 7200 } };
+        p = new LedPanel(); p.Next(i, 0); img = p.Next(i, 4);
+        Assert.Contains("노란 깃발 + 기어", img.Label);
+        Assert.NotEqual(img.At(0, 0), img.At(1, 1));
+        Assert.NotEqual(((byte)0, (byte)0, (byte)0), img.At(1, 1));
+    }
+
+    [Fact]
     public void ModulesCanBeTurnedOff()
     {
         (string Demo, string Module, string Label)[] all = [("left", "spotter", "차"), ("shift", "gear", "기어"), ("sector", "sector", "섹터"), ("invalid", "invalid", "무효"),
