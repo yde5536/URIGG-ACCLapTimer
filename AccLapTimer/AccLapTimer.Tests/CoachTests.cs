@@ -99,7 +99,7 @@ public class CoachTests : IDisposable
     public void Store_KeepsOffTrackOnlyForInvalidLaps_AndScreensUseIt()
     {
         var store = new LapStore(Path.Combine(_dir, "laps.db"));
-        var now = DateTime.Now;
+        var now = DateTime.Today.AddMinutes(10);   // 랩들이 자정을 사이에 두고 갈라지지 않게
         long sid = store.CreateSession(now, "monza", "car", "PRACTICE");
         var fast = Rect(90, 40);
         store.InsertLap(new LapRecord(now.AddMinutes(-3), "monza", "car", "PRACTICE", "p", 1, fast.LapTimeMs, null, true, false, fast, 1), sid, true);

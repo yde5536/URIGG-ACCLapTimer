@@ -128,7 +128,7 @@ tabs.settings = (() => {
   document.addEventListener('visibilitychange', () => { if (!document.hidden && current === 'settings') ledOpen(); });
   function drawLed(cv, hex) {
     const n = Math.round(cv.clientWidth * devicePixelRatio); if (!n) return;
-    if (cv.width !== n) cv.width = cv.height = n;
+    if (cv.width !== n || cv.height !== n) cv.width = cv.height = n;   // 처음 크기는 300×150이라 높이도 본다
     const c = cv.getContext('2d'), q = n / 8, gap = Math.max(1, q * 0.06);
     c.fillStyle = '#050607'; c.fillRect(0, 0, n, n);
     for (let i = 0; i < 64; i++) {
