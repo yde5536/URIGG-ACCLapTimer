@@ -327,3 +327,9 @@ td.wrapcell { white-space: normal; min-width: 120px; word-break: keep-all; }
 .fav-car { font-weight: 600; margin-top: 4px; word-break: keep-all; }
 .tipline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 14px 16px; border: 1px dashed var(--line); border-radius: 12px; font-size: 14px; }
 .tipline .btn { margin-left: auto; }
+
+/* LED 패널 미리보기 */
+.led { display: flex; align-items: center; gap: 24px; margin-top: 16px; flex-wrap: wrap; }
+.led canvas { width: 168px; height: 168px; border-radius: 10px; flex: none; }
+.led > div { flex: 1; min-width: 220px; } .led .t { font-size: 18px; font-weight: 600; margin: 4px 0 14px; min-height: 26px; } .led .btns { gap: 8px; }
+.opt input[type=range] { width: 180px; accent-color: var(--blue); }

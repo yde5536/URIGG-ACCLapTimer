@@ -33,6 +33,18 @@ tabs.settings = (() => {
           · 접속이 안 되면 Windows 방화벽에서 이 프로그램을 허용해 주세요.</div>
       </div>
     </div>
+    <div class="panel gap"><h2>LED 패널</h2>
+      ${opt('ledEnabled', 'USB로 연결한 LED 패널 쓰기', '')}
+      <div class="muted" id="stLedLink" style="font-size:13px;margin-top:8px"></div>
+      <div class="led"><canvas id="stLed" role="img" aria-label="LED 패널 미리보기"></canvas>
+        <div><div class="label">미리보기</div><div class="t" id="stLedLabel"></div>
+          <div class="btns pc" id="stLedDemo"></div></div></div>
+      <div class="opt pc"><div><div class="t">밝기</div></div><input type="range" id="stLedBright" min="5" max="100" step="5" aria-label="LED 밝기" data-led><span class="mono" id="stLedBrightV" style="width:44px;text-align:right"></span></div>
+      ${opt('ledClock', '쉬는 동안 시계 보이기', '')}
+      <div class="opt pc"><div><div class="t">방향 맞추기</div><div class="d">방향 확인을 누르고, 패널의 화살표가 위를 가리킬 때까지 돌려 주세요. 그림이 깨져 보이면 지그재그를 바꿔 주세요.</div></div>
+        <button class="btn" data-demo="dir">방향 확인</button><button class="btn" id="stLedRotate">90도 돌리기</button></div>
+      ${opt('ledZigzag', '지그재그로 이어진 패널', '')}
+    </div>
     <div class="panel gap"><h2>업데이트</h2>
       <div class="opt" style="margin-top:14px"><div><div class="t" id="stVersion"></div><div class="d" id="stUpdate"></div></div><button class="btn pc" id="stUpdateBtn" data-do="update">업데이트 확인</button></div>
       ${opt('autoUpdate', '자동 업데이트', '')}
@@ -72,8 +84,46 @@ tabs.settings = (() => {
   for (const b of $$('[data-qr]', el)) b.onclick = () => { qrOpen = qrOpen === b.dataset.qr ? null : b.dataset.qr; showQr(); };
   $('#stPortApply', el).onclick = async () => { await set('port', $('#stPort', el).value); load(); };
 
+  // ---- LED 패널 미리보기: 설정을 보고 있는 동안만 받는다 ----
+  const DEMOS = [['left', '왼쪽 차'], ['right', '오른쪽 차'], ['both', '양쪽 차'], ['yellow', '노란 깃발'], ['yellowcar', '깃발 + 옆 차'], ['blue', '파란 깃발'],
+    ['checkered', '체커 깃발'], ['invalid', '랩 무효'], ['shift', '변속'], ['sector', '섹터'], ['pit', '피트 리미터'], ['fuel', '연료 부족'], ['clock', '시계']];
+  $('#stLedDemo', el).innerHTML = DEMOS.map(([k, n]) => `<button class="btn sm" data-demo="${k}">${n}</button>`).join('');
+  for (const b of $$('[data-demo]', el)) b.onclick = () => act('ledDemo', { name: b.dataset.demo });
+  $('#stLedRotate', el).onclick = async () => { await set('ledRotate', ((settings?.ledRotate || 0) + 1) % 4); await act('ledDemo', { name: 'dir' }); load(); };
+  const bright = $('#stLedBright', el);
+  bright.oninput = () => { $('#stLedBrightV', el).textContent = bright.value + '%'; };
+  bright.onchange = () => set('ledBrightness', +bright.value);
+  let ledEs = null;
+  function ledOpen() {
+    if (ledEs) return;
+    ledEs = new EventSource(`/api/led?k=${encodeURIComponent(KEY)}`);
+    ledEs.onmessage = e => {
+      if (current !== 'settings' || document.hidden) { ledEs.close(); ledEs = null; return; }
+      const f = JSON.parse(e.data); if (!f.rgb) return;
+      drawLed(f.rgb);
+      $('#stLedLabel', el).textContent = f.label || '꺼짐';
+      const l = $('#stLedLink', el); l.textContent = f.link || (settings?.ledEnabled ? 'LED 보드를 찾는 중' : ''); l.style.color = f.linked ? C.green : '';
+      for (const b of $$('[data-demo]', el)) b.classList.toggle('primary', b.dataset.demo === f.demo);
+    };
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && current === 'settings') ledOpen(); });
+  function drawLed(hex) {
+    const cv = $('#stLed', el), n = Math.round(cv.clientWidth * devicePixelRatio); if (!n) return;
+    if (cv.width !== n) cv.width = cv.height = n;
+    const c = cv.getContext('2d'), q = n / 8, gap = Math.max(1, q * 0.06);
+    c.fillStyle = '#050607'; c.fillRect(0, 0, n, n);
+    for (let i = 0; i < 64; i++) {
+      const v = hex.slice(i * 6, i * 6 + 6);
+      c.fillStyle = v === '000000' ? '#121417' : '#' + v;
+      c.fillRect((i % 8) * q + gap, Math.floor(i / 8) * q + gap, q - gap * 2, q - gap * 2);
+    }
+  }
+
   async function load() {
+    ledOpen();
     const s = settings = await api('settings');
+    if (document.activeElement !== bright) bright.value = s.ledBrightness;
+    $('#stLedBrightV', el).textContent = bright.value + '%';
     $('#stDb', el).textContent = s.dbPath;
     for (const i of $$('input[data-set]', el)) {
       const v = s[i.dataset.set];
@@ -102,5 +152,5 @@ tabs.settings = (() => {
     c.textContent = ({ wait: '연결 안 됨 (ACC 대기 중)', menu: '연결됨 · 메뉴', replay: '연결됨 · 리플레이', pause: '연결됨 · 일시정지', live: '연결됨 · 주행 중', off: 'PC 프로그램과 연결 끊김' })[st] || '';
     c.style.color = st === 'wait' || st === 'off' ? C.muted : C.green;
   }
-  return { el, load, tick };
+  return { el, load, tick, shown: ledOpen };
 })();

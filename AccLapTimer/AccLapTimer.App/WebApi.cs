@@ -100,6 +100,7 @@ public sealed class WebApi(AppServices svc, MainWindow win)
             remote, version = Updater.Current.ToString(), dbPath = s.DbPath, saveTraces = s.SaveTraces, alwaysOnTop = s.AlwaysOnTop,
             pbSound = s.PbSound, purpleSound = s.PurpleSound, autoUpdate = s.AutoUpdate, widget = s.ShowWidget, autoStart,
             update = new { status = u.Status, available = u.Available?.Version.ToString(), busy = u.Busy },
+            ledEnabled = s.LedEnabled, ledClock = s.LedClock, ledBrightness = s.LedBrightness, ledRotate = s.LedRotate, ledZigzag = s.LedZigzag,
             dashEnabled = s.DashEnabled, port = s.DashPort, lanError = _lanError, lan,
         });
     }
@@ -130,6 +131,11 @@ public sealed class WebApi(AppServices svc, MainWindow win)
             case "pbSound": s.PbSound = v.GetBoolean(); break;
             case "purpleSound": s.PurpleSound = v.GetBoolean(); break;
             case "autoUpdate": s.AutoUpdate = v.GetBoolean(); break;
+            case "ledEnabled": s.LedEnabled = v.GetBoolean(); break;
+            case "ledClock": s.LedClock = v.GetBoolean(); break;
+            case "ledZigzag": s.LedZigzag = v.GetBoolean(); break;
+            case "ledRotate": s.LedRotate = v.GetInt32() & 3; break;
+            case "ledBrightness": s.LedBrightness = Math.Clamp(v.GetInt32(), 5, 100); break;
             case "widget": win.SetWidget(v.GetBoolean()); return null;
             case "autoStart":
                 try { AutoStart.Set(v.GetBoolean()); }
@@ -160,6 +166,7 @@ public sealed class WebApi(AppServices svc, MainWindow win)
         {
             case "chime": Sound.PlayChime(); return null;
             case "purple": Sound.PlayPurple(); return null;
+            case "ledDemo": svc.Led.Demo(b.GetProperty("name").GetString() ?? ""); return null;
             case "update": return await Update();
             case "changeDb": return ChangeDb();
             case "openFolder": OpenFolder(); return null;

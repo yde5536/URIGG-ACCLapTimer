@@ -20,6 +20,11 @@ public sealed class AppSettings
     public int DashPort { get; set; } = DashDefaultPort;
     public string DashKey { get; set; } = "";
     public const int DashDefaultPort = 8730;
+    public bool LedEnabled { get; set; }
+    public int LedBrightness { get; set; } = 30;      // %
+    public bool LedClock { get; set; } = true;
+    public int LedRotate { get; set; }                // 시계 방향 90도씩
+    public bool LedZigzag { get; set; }
     public double? WidgetLeft { get; set; }
     public double? WidgetTop { get; set; }
     public double? WindowWidth { get; set; }
@@ -63,6 +68,7 @@ public sealed class AppServices : IDisposable
     public PurpleWatcher Purple { get; private set; } = null!;
     public TimingBoard Timing { get; private set; } = null!;
     public WebServer Web { get; } = new(WebFiles());
+    public LedService Led { get; }
 
     private volatile TimingView? _dashTiming;
     private volatile DashTrack? _dashTrack;
@@ -84,6 +90,8 @@ public sealed class AppServices : IDisposable
     public AppServices()
     {
         OpenStore(Settings.DbPath);
+        Led = new LedService(Settings, clock => new LedInput(Recorder.State, Recorder.Telemetry, _dashTiming, DateTime.Now, clock),
+            () => Web.LedClients > 0);
         StartWeb();
     }
 
@@ -161,6 +169,7 @@ public sealed class AppServices : IDisposable
         Web.Key = Settings.DashKey;
         Web.DashSource = () => DashFrame.Build(Recorder.State, Recorder.Telemetry, _dashTiming, _dashTrack);
         Web.LiveSource = () => WebData.Live(Recorder.State, Settings.ShowWidget);
+        Web.LedSource = Led.PreviewJson;
         Web.StartLocal();
         if (Settings.DashEnabled) SetDash(true);
     }
@@ -190,8 +199,8 @@ public sealed class AppServices : IDisposable
     /// <summary>화면 타이머(0.1초마다)가 부른다: 타이밍 계산을 넘겨주고, 서킷이 바뀌면 지도를 새로 만든다.</summary>
     public void DashTick(LiveState st, TimingView tv)
     {
+        _dashTiming = tv;                    // LED 패널도 쓴다
         if (Web.DashClients == 0) return;
-        _dashTiming = tv;
         if (st.State is not (GameState.Live or GameState.Pause) || st.Track.Length == 0) return;
         string key = st.Track + "|" + st.Car;
         if (key == _dashTrackKey && !_dashTrackRetry) return;
@@ -233,6 +242,7 @@ public sealed class AppServices : IDisposable
 
     public void Dispose()
     {
+        Led.Dispose();
         Web.Dispose();
         Recorder.Dispose();
     }

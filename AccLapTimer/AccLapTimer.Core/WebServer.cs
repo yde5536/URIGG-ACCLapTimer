@@ -22,6 +22,7 @@ public sealed record WebResponse(int Status, string Type, byte[] Body)
 ///   /app/...          앱 화면 (PC 앱 창 안과 태블릿·휴대폰 브라우저가 같은 화면을 쓴다)
 ///   /events           대시보드 값 흐름 (1초에 약 30번)
 ///   /api/live         앱 화면 실시간 값 흐름 (1초에 10번) + 기록이 바뀌었다는 알림
+///   /api/led           LED 패널 미리보기 (1초에 약 30번)
 ///   /api/...          그 밖의 JSON 요청 (Api 함수가 처리)
 /// 두 곳에서 받는다: 이 PC 안(127.0.0.1, PC 앱 창이 쓴다, 항상 켜짐)과 같은 네트워크(설정에서 켤 때만).
 /// HttpListener 대신 TcpListener를 쓰는 이유: HttpListener로 다른 기기의 접속을 받으려면 관리자 권한(URL 예약)이 필요하다.
@@ -34,7 +35,8 @@ public sealed class WebServer : IDisposable
     private CancellationTokenSource? _localCts, _lanCts;
     private readonly CancellationTokenSource _life = new();
     private volatile string _dash = "{\"state\":\"wait\"}", _live = "{}", _track = "null";
-    private int _dashClients, _liveClients, _version;
+    private int _dashClients, _liveClients, _ledClients, _version;
+    private volatile string _led = "{}";
 
     /// <param name="files">경로("/" 포함) → (Content-Type, 내용)</param>
     public WebServer(Dictionary<string, (string Type, byte[] Body)> files)
@@ -42,6 +44,7 @@ public sealed class WebServer : IDisposable
         _files = files;
         _ = Task.Run(() => Produce(() => _dashClients, () => DashSource, v => _dash = v, DashFrameMs));
         _ = Task.Run(() => Produce(() => _liveClients, () => LiveSource, v => _live = v, LiveFrameMs));
+        _ = Task.Run(() => Produce(() => _ledClients, () => LedSource, v => _led = v, DashFrameMs));
     }
 
     /// <summary>접속 키 (주소의 ?k= 값). 비우면 검사하지 않는다.</summary>
@@ -52,6 +55,9 @@ public sealed class WebServer : IDisposable
 
     /// <summary>앱 화면 실시간 값 (앱 화면이 열려 있을 때만 부른다).</summary>
     public Func<string>? LiveSource { get; set; }
+
+    /// <summary>LED 패널 미리보기 (미리보기가 열려 있을 때만 부른다).</summary>
+    public Func<string>? LedSource { get; set; }
 
     /// <summary>/api/ 요청 처리.</summary>
     public Func<WebRequest, Task<WebResponse>>? Api { get; set; }
@@ -64,6 +70,7 @@ public sealed class WebServer : IDisposable
     public int LanPort { get; private set; }
     public int DashClients => _dashClients;
     public int LiveClients => _liveClients;
+    public int LedClients => _ledClients;
 
     /// <summary>기록이 바뀌었을 때: 열린 앱 화면들이 다시 읽게 알린다.</summary>
     public void NotifyChanged() => Interlocked.Increment(ref _version);
@@ -193,8 +200,9 @@ public sealed class WebServer : IDisposable
                 return;
             }
 
-            if (path == "/events" && req.Method == "GET") { await Stream(stream, dash: true, token); return; }
-            if (path == "/api/live" && req.Method == "GET") { await Stream(stream, dash: false, token); return; }
+            if (path == "/events" && req.Method == "GET") { await Stream(stream, Channel.Dash, token); return; }
+            if (path == "/api/live" && req.Method == "GET") { await Stream(stream, Channel.Live, token); return; }
+            if (path == "/api/led" && req.Method == "GET") { await Stream(stream, Channel.Led, token); return; }
             if (path.StartsWith("/api/"))
             {
                 if (req.Method != "GET" && req.Remote)
@@ -283,20 +291,37 @@ public sealed class WebServer : IDisposable
     /// Server-Sent Events: 값이 바뀔 때마다 "data:"로 보낸다.
     /// 대시보드는 트랙 지도가 바뀌면 "event: track", 앱 화면은 기록이 바뀌면 "event: changed".
     /// </summary>
-    private async Task Stream(NetworkStream s, bool dash, CancellationToken token)
+    private async Task Stream(NetworkStream s, Channel ch, CancellationToken token)
     {
-        if (dash) Interlocked.Increment(ref _dashClients); else Interlocked.Increment(ref _liveClients);
-        try { await StreamBody(s, dash ? () => _dash : () => _live, dash, dash ? DashFrameMs / 2 : LiveFrameMs / 2, token); }
-        finally { if (dash) Interlocked.Decrement(ref _dashClients); else Interlocked.Decrement(ref _liveClients); }
+        Count(ch, 1);
+        try
+        {
+            await StreamBody(s, ch switch { Channel.Dash => () => _dash, Channel.Live => () => _live, _ => () => _led },
+                ch, ch == Channel.Live ? LiveFrameMs / 2 : DashFrameMs / 2, token);
+        }
+        finally { Count(ch, -1); }
     }
 
-    private async Task StreamBody(NetworkStream s, Func<string> frame, bool track, int pollMs, CancellationToken token)
+    private enum Channel { Dash, Live, Led }
+
+    private void Count(Channel ch, int d)
+    {
+        switch (ch)
+        {
+            case Channel.Dash: Interlocked.Add(ref _dashClients, d); break;
+            case Channel.Live: Interlocked.Add(ref _liveClients, d); break;
+            default: Interlocked.Add(ref _ledClients, d); break;
+        }
+    }
+
+    private async Task StreamBody(NetworkStream s, Func<string> frame, Channel ch, int pollMs, CancellationToken token)
     {
         // 아무도 보지 않는 동안은 프레임을 만들지 않으므로, 지난번 값이 남아 있다: 첫 값은 지금 새로 만든다
         try
         {
-            if (track && DashSource is { } d) _dash = d();
-            if (!track && LiveSource is { } l) _live = l();
+            if (ch == Channel.Dash && DashSource is { } d) _dash = d();
+            if (ch == Channel.Live && LiveSource is { } l) _live = l();
+            if (ch == Channel.Led && LedSource is { } p) _led = p();
         }
         catch (Exception) { }
         await Write(s, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: keep-alive\r\nX-Accel-Buffering: no\r\n\r\nretry: 1000\n\n", token);
@@ -306,12 +331,12 @@ public sealed class WebServer : IDisposable
         while (!token.IsCancellationRequested)
         {
             var sb = new StringBuilder();
-            if (track)
+            if (ch == Channel.Dash)
             {
                 var t = _track;
                 if (!ReferenceEquals(t, sentTrack)) { sb.Append("event: track\ndata: ").Append(t).Append("\n\n"); sentTrack = t; }
             }
-            else
+            else if (ch == Channel.Live)
             {
                 int v = _version;
                 if (v != sentVersion) { sb.Append("event: changed\ndata: ").Append(v).Append("\n\n"); sentVersion = v; }

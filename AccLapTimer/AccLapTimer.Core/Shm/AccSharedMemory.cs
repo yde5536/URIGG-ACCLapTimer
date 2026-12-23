@@ -10,7 +10,11 @@ public sealed record AccTelemetry(
     float[] TyrePsi, float[] TyreTemp, float[] BrakeTemp, double BrakeBias,
     int Tc, int TcCut, int Abs, int EngineMap, bool PitLimiter,
     float AirTemp, float RoadTemp, int Grip, float Rain, int Flag, float Kmh,
-    float SessionLeftMs, int GameDeltaMs, int EstimatedMs, int LastMs, int BestMs, int ActiveCars, float X, float Z);
+    float SessionLeftMs, int GameDeltaMs, int EstimatedMs, int LastMs, int BestMs, int ActiveCars, float X, float Z,
+    float Y = 0, CarSpot[]? Others = null, bool InPitLane = false);
+
+/// <summary>다른 차 한 대의 위치 (m). 옆 차 알림에 쓴다.</summary>
+public readonly record struct CarSpot(float X, float Y, float Z);
 
 /// <summary>한 번 읽은 공유 메모리 값 (필요한 것만).</summary>
 public sealed record AccSnapshot(
@@ -142,7 +146,26 @@ public sealed class AccSharedMemory : IDisposable
             SectorCount: sectors is >= 1 and <= 10 ? sectors : 3,
             RacePosition: I(gfx, AccLayout.Graphics.RacePosition),
             Surname: WStr(st, AccLayout.Static.PlayerSurname),
-            Tele: ParseTele(phy, gfx, st, F(gfx, coord), F(gfx, coord + 8)));
+            Tele: ParseTele(phy, gfx, st, F(gfx, coord), F(gfx, coord + 8)) with
+            {
+                Y = F(gfx, coord + 4), Others = OtherCars(gfx, active, idx),
+                InPitLane = I(gfx, AccLayout.Graphics.IsInPitLane) != 0 || I(gfx, AccLayout.Graphics.IsInPit) != 0,
+            });
+    }
+
+    private static CarSpot[] OtherCars(byte[] gfx, int active, int me)
+    {
+        if (active <= 1) return [];
+        var list = new List<CarSpot>(active - 1);
+        for (int i = 0; i < active; i++)
+        {
+            if (i == me) continue;
+            int at = AccLayout.Graphics.CarCoordinates + i * 12;
+            float F(int off) => BinaryPrimitives.ReadSingleLittleEndian(gfx.AsSpan(at + off));
+            var c = new CarSpot(F(0), F(4), F(8));
+            if (c.X != 0 || c.Z != 0) list.Add(c);       // 0,0 = 빈 칸 (트랙에 없는 차)
+        }
+        return [.. list];
     }
 
     private static AccTelemetry ParseTele(byte[] phy, byte[] gfx, byte[] st, float x, float z)

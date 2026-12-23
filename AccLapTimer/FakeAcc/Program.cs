@@ -14,7 +14,7 @@ using System.Text;
 using AccLapTimer.Core.Shm;
 
 int laps = 4; double speed = 25; bool cumulative = false; string track = "monza", car = "ferrari_296_gt3";
-bool restarts = false;
+bool restarts = false, traffic = false;
 for (int i = 0; i < args.Length; i++)
 {
     switch (args[i])
@@ -24,6 +24,7 @@ for (int i = 0; i < args.Length; i++)
         case "--cumulative-sectors": cumulative = true; break;
         case "--track": track = args[++i]; break;
         case "--car": car = args[++i]; break;
+        case "--traffic": traffic = true; break;     // 옆 차 알림 확인용: 왼쪽과 오른쪽으로 번갈아 붙는 차 한 대
         case "--restarts": restarts = true; break;   // 랩 2는 유효인 채로, 랩 3은 무효가 된 뒤 한 번씩 차고로 돌아가 다시 시작
     }
 }
@@ -157,6 +158,16 @@ try
             I(gfx, AccLayout.Graphics.IsInPitLane, lap == 0 && p < 0.12 ? 1 : 0);
             F(gfx, AccLayout.Graphics.NormalizedCarPosition, (float)p);
             F(gfx, AccLayout.Graphics.CarCoordinates, (float)x); F(gfx, AccLayout.Graphics.CarCoordinates + 8, (float)z);
+            if (traffic)
+            {
+                // 5초 주기(실제 시간): 앞 절반은 왼쪽, 뒤 절반은 오른쪽에 나란히
+                var (nx, nz) = path.At(Math.Min(1, p + 0.001));
+                double hx = nx - x, hz = nz - z, hl = Math.Max(1e-6, Math.Sqrt(hx * hx + hz * hz));
+                double side = drive.Elapsed.TotalSeconds % 5 < 2.5 ? -3 : 3;
+                I(gfx, AccLayout.Graphics.ActiveCars, 2);
+                I(gfx, AccLayout.Graphics.PlayerCarId, 1001); I(gfx, AccLayout.Graphics.CarId, 1001); I(gfx, AccLayout.Graphics.CarId + 4, 1002);
+                F(gfx, AccLayout.Graphics.CarCoordinates + 12, (float)(x - hz / hl * side)); F(gfx, AccLayout.Graphics.CarCoordinates + 20, (float)(z + hx / hl * side));
+            }
             double v = profile.SpeedAt(p);
             F(phy, AccLayout.Physics.SpeedKmh, (float)(120 + 140 * v));
             F(phy, AccLayout.Physics.Gas, v > 0.6 ? 1f : 0.4f); F(phy, AccLayout.Physics.Brake, v < 0.4 ? 0.8f : 0f);
