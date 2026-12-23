@@ -25,6 +25,12 @@ public sealed class AppSettings
     public bool LedClock { get; set; } = true;
     public int LedRotate { get; set; }                // 시계 방향 90도씩
     public bool LedZigzag { get; set; }
+    public bool LedIdleDemo { get; set; }             // 쉬는 동안 시연을 되풀이
+    public List<string> LedOff { get; set; } = [];    // 끈 알림 (LedOptions.Modules)
+    public Dictionary<string, LedArt> LedArt { get; set; } = [];   // 직접 그린 그림
+
+    /// <summary>LED 스레드가 읽는 사본. 설정이 바뀔 때마다 새로 만든다.</summary>
+    public LedOptions LedOptions() => new(LedOff.ToHashSet(), LedArt.Where(a => a.Value?.Ok == true).ToDictionary(a => a.Key, a => a.Value));
     public double? WidgetLeft { get; set; }
     public double? WidgetTop { get; set; }
     public double? WindowWidth { get; set; }

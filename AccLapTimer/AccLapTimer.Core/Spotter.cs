@@ -24,11 +24,17 @@ public sealed class Spotter
     private (double X, double Z)? _from;
     private (double X, double Z)? _dir;
     private double _untilL, _untilR;
+    private readonly Dictionary<int, (double X, double Z, double At, double Kmh)> _seen = [];
+
+    public const double ExitBack = 100, ExitSide = 40, ExitFaster = 15;   // 피트 출구에서 살피는 거리(m)와 속도 차이(km/h)
+
+    /// <summary>뒤 100m 안에 나보다 빠르게 오는 차가 있는지 (피트에서 나갈 때 쓴다).</summary>
+    public bool FastBehind { get; private set; }
 
     public Side Left { get; private set; }
     public Side Right { get; private set; }
 
-    public void Reset() { _from = null; _dir = null; Left = Right = Side.Clear; }
+    public void Reset() { _from = null; _dir = null; _seen.Clear(); FastBehind = false; Left = Right = Side.Clear; }
 
     /// <param name="onlyBeside">출발 직후처럼 차가 몰려 있을 때: 나란히 있는 차만 알린다.</param>
     public void Update(CarSpot[] cars, float x, float y, float z, float kmh, bool active, bool onlyBeside, double now)
@@ -40,6 +46,7 @@ public sealed class Spotter
             if (len > 60) { Reset(); _from = (x, z); }           // 순간 이동 (차고로 돌아감)
             else if (len >= MinMove) { _dir = (mx / len, mz / len); _from = (x, z); }
         }
+        Behind(cars, x, y, z, kmh, now);
         if (!active || kmh < MinKmh || _dir is not var (dx, dz)) { Left = Right = Side.Clear; return; }
 
         Side l = Side.Clear, r = Side.Clear;
@@ -61,6 +68,25 @@ public sealed class Spotter
         }
         Left = Settle(Left, l, ref _untilL, now);
         Right = Settle(Right, r, ref _untilR, now);
+    }
+
+    private void Behind(CarSpot[] cars, double x, double y, double z, double kmh, double now)
+    {
+        bool found = false;
+        foreach (var c in cars)
+        {
+            // 게임은 다른 차의 속도를 주지 않아 0.2초마다 움직인 거리로 구한다
+            if (!_seen.TryGetValue(c.Id, out var o)) _seen[c.Id] = o = (c.X, c.Z, now, 0);
+            else if (now - o.At >= 0.2)
+            {
+                double v = Math.Sqrt((c.X - o.X) * (c.X - o.X) + (c.Z - o.Z) * (c.Z - o.Z)) / (now - o.At) * 3.6;
+                _seen[c.Id] = o = (c.X, c.Z, now, v < 450 ? v : 0);
+            }
+            if (_dir is not var (dx, dz) || Math.Abs(c.Y - y) > MaxHeight * 2) continue;
+            double ahead = (c.X - x) * dx + (c.Z - z) * dz, side = -(c.X - x) * dz + (c.Z - z) * dx;
+            if (ahead < 0 && ahead > -ExitBack && Math.Abs(side) < ExitSide && o.Kmh > kmh + ExitFaster) found = true;
+        }
+        FastBehind = found;
     }
 
     /// <summary>켜질 때는 바로, 꺼질 때는 잠깐 기다렸다가.</summary>

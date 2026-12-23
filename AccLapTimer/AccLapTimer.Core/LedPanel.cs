@@ -73,16 +73,44 @@ public static class LedWire
 }
 
 /// <summary>LED 한 장을 정하는 데 쓰는 값.</summary>
-public readonly record struct LedInput(LiveState State, AccTelemetry? Tele, TimingView? Timing, DateTime Clock, bool ShowClock);
+public readonly record struct LedInput(LiveState State, AccTelemetry? Tele, TimingView? Timing, DateTime Clock, bool ShowClock, LedOptions? Opt = null);
+
+/// <summary>직접 그린 그림: 한 장이 RGB 16진수 384글자, 1초에 Fps장씩 되풀이한다.</summary>
+public sealed class LedArt
+{
+    public const int MaxFrames = 16, MaxFps = 20;
+    public int Fps { get; set; } = 4;
+    public List<string> Frames { get; set; } = [];
+
+    public bool Ok => Fps is >= 1 and <= MaxFps && Frames is { Count: >= 1 and <= MaxFrames }
+        && Frames.All(f => f is { Length: LedImage.Size * LedImage.Size * 6 } && f.All(char.IsAsciiHexDigit));
+
+    public void Show(LedImage img, double now, double speed = 1)
+    {
+        int n = (int)((long)Math.Floor(now * Fps * speed) % Frames.Count);
+        Convert.FromHexString(Frames[n < 0 ? 0 : n]).CopyTo(img.Rgb, 0);
+    }
+}
+
+/// <summary>사용자가 고른 것: 끈 알림과 직접 그린 그림. 바꿀 때는 새로 만들어 통째로 갈아 끼운다.</summary>
+public sealed record LedOptions(IReadOnlySet<string> Off, IReadOnlyDictionary<string, LedArt> Art)
+{
+    public static readonly LedOptions Default = new(new HashSet<string>(), new Dictionary<string, LedArt>());
+
+    /// <summary>끌 수 있는 알림. 깃발은 늘 켜져 있다.</summary>
+    public static readonly string[] Modules = ["spotter", "gear", "sector", "invalid", "limiter", "pitspeed", "pitexit", "damage", "fuel"];
+}
 
 /// <summary>
-/// LED 패널에 무엇을 보여 줄지 정한다. 한 번에 하나만: 나란히 있는 차 > 깃발 > 붙는 차 > 랩 무효 > 피트 리미터 > 연료 부족 > 기어(변속 색).
+/// LED 패널에 무엇을 보여 줄지 정한다. 한 번에 하나만:
+/// 나란히 있는 차 > 피트 과속 > 깃발 > 붙는 차 > 피트 출구 > 손상 > 랩 무효 > 피트 리미터 > 연료 부족 > 기어(변속 색).
 /// 깃발이 계속 나와 있으면 처음만 크게 보여 주고, 그 뒤에는 테두리로 남겨 안쪽에 옆 차 화살표나 기어를 보여 준다.
 /// 전체가 번쩍이는 것은 1초에 두 번을 넘지 않게 한다 (눈부심).
 /// </summary>
 public sealed class LedPanel
 {
-    public const double FlagFullSec = 2.5, InvalidSec = 2.5, SectorSec = 2, FuelEverySec = 15, FuelShowSec = 2, StartSec = 15;
+    public const double FlagFullSec = 2.5, InvalidSec = 2.5, SectorSec = 2, FuelEverySec = 15, FuelShowSec = 2, StartSec = 15, DamageSec = 3, ExitSec = 6;
+    public const float DamageStep = 3, PitFastKmh = 30;
     public const double ShiftFrom = 0.88, ShiftSoon = 0.93, ShiftNow = 0.96;   // 최대 rpm 대비 (대시보드 변속 표시와 같은 96%)
     public const float LowFuelLaps = 1.5f;
 
@@ -94,6 +122,21 @@ public sealed class LedPanel
     private int _lap = -1, _sector = -1, _flag;
     private double _invalidUntil, _sectorUntil, _flagSince;
     private Pace _sectorPace;
+    private float[]? _damage;
+    private double _damageUntil, _exitUntil;
+    private int _damageSide;
+    private bool _inPit;
+    private LedOptions _opt = LedOptions.Default;
+
+    private bool On(string module) => !_opt.Off.Contains(module);
+
+    /// <summary>직접 그린 그림이 있으면 그것을 보여 준다.</summary>
+    private bool Own(LedImage img, string key, double now, double speed = 1)
+    {
+        if (!_opt.Art.TryGetValue(key, out var a)) return false;
+        a.Show(img, now, speed);
+        return true;
+    }
 
     public Side Left => _spotter.Left;
     public Side Right => _spotter.Right;
@@ -103,36 +146,43 @@ public sealed class LedPanel
     {
         var img = new LedImage();
         var s = i.State;
+        _opt = i.Opt ?? LedOptions.Default;
         bool live = s.State == GameState.Live && i.Tele != null, pause = s.State == GameState.Pause && i.Tele != null;
         if (!live && !pause)
         {
-            _wasLive = false; _spotter.Reset(); _flag = 0; _lap = -1; _invalidUntil = _sectorUntil = 0;
+            _wasLive = false; _spotter.Reset(); _flag = 0; _lap = -1; _invalidUntil = _sectorUntil = _damageUntil = _exitUntil = 0; _damage = null; _inPit = false;
             if (i.ShowClock) DrawClock(img, i.Clock, now);
             return img;
         }
         var t = i.Tele!;
         Watch(s, t, i.Timing, now, live);
 
-        string flag = AccLayout.FlagName(_flag);
+        string flag = _flag == RedFlag ? "red" : AccLayout.FlagName(_flag);
         bool fresh = now - _flagSince < FlagFullSec;
         if (flag == "green" && !fresh) flag = "";                 // 상황이 끝났다는 뜻이라 잠깐만
-        bool beside = Left != Side.Clear || Right != Side.Clear;
+        Side left = On("spotter") ? Left : Side.Clear, right = On("spotter") ? Right : Side.Clear;
+        bool beside = left != Side.Clear || right != Side.Clear;
+        if (t.InPitLane && !t.PitLimiter && t.Kmh > PitFastKmh && On("pitspeed")) { DrawPitFast(img, now); return img; }
         // 나란히 있는 차는 어떤 깃발보다 먼저 알린다 (깃발은 테두리에 남는다)
-        if (flag.Length > 0 && Left != Side.Beside && Right != Side.Beside && (fresh || !Frames(flag)))
+        if (flag.Length > 0 && left != Side.Beside && right != Side.Beside && (fresh || !Frames(flag)))
             DrawFlag(img, flag, now);
         else
         {
-            if (beside) DrawArrows(img, Left, Right, now);
-            else if (now < _invalidUntil) DrawInvalid(img);
-            else if (t.PitLimiter) DrawPit(img, now);
-            else if (LowFuel(s, t) && now % FuelEverySec < FuelShowSec) DrawFuel(img);
-            else DrawGear(img, t);
+            if (beside) DrawArrows(img, left, right, now);
+            else if (now < _exitUntil && _spotter.FastBehind && On("pitexit")) DrawPitExit(img, now);
+            else if (now < _damageUntil && On("damage")) DrawDamage(img, _damageSide, now);
+            else if (now < _invalidUntil && On("invalid")) DrawInvalid(img, now);
+            else if (t.PitLimiter && On("limiter")) DrawPit(img, now);
+            else if (LowFuel(s, t) && now % FuelEverySec < FuelShowSec && On("fuel")) DrawFuel(img, now);
+            else if (On("gear")) DrawGear(img, t);
             if (flag.Length > 0) { img.Border(FlagColor(flag)); img.Label = FlagLabel(flag) + " + " + img.Label; }
-            else if (!beside && now < _sectorUntil && _sectorPace != Pace.None)
+            else if (!beside && now < _sectorUntil && _sectorPace != Pace.None && On("sector"))
             {
                 img.Border(_sectorPace == Pace.Purple ? Purple : _sectorPace == Pace.Green ? Green : Red);
                 img.Label = (_sectorPace == Pace.Yellow ? "섹터 느림" : "섹터 빠름") + " + " + img.Label;
             }
+            else if (!beside && t.YellowSectors != 0) DrawYellowSectors(img, t.YellowSectors);
+            if (img.Label.EndsWith(" + ")) img.Label = img.Label[..^3];        // 안쪽에 보일 것이 없을 때 (기어를 껐을 때)
         }
         return img;
     }
@@ -156,7 +206,25 @@ public sealed class LedPanel
         }
         else _sector = -1;
 
-        if (t.Flag != _flag) { _flag = t.Flag; _flagSince = now; }
+        int flag = t.RedFlag ? RedFlag : t.Flag;
+        if (flag != _flag) { _flag = flag; _flagSince = now; }
+
+        // 손상: 앞·뒤·왼쪽·오른쪽 값 중 가장 많이 늘어난 곳. 고치면 줄어드니 기준만 따라간다.
+        if (t.Damage is { Length: 4 } d)
+        {
+            if (_damage is { } was)
+            {
+                int side = 0;
+                for (int k = 1; k < 4; k++) if (d[k] - was[k] > d[side] - was[side]) side = k;
+                if (d[side] - was[side] >= DamageStep) { _damageSide = side; _damageUntil = now + DamageSec; _damage = d; }
+                else if (Enumerable.Range(0, 4).Any(k => d[k] < was[k])) _damage = [.. d.Zip(was, Math.Min)];
+            }
+            else _damage = d;
+        }
+
+        if (_inPit && !t.InPitLane && t.Kmh > PitFastKmh) _exitUntil = now + ExitSec;
+        else if (t.InPitLane) _exitUntil = 0;
+        _inPit = t.InPitLane;
 
         bool start = s.Session == "RACE" && s.LapNumber <= 1 && s.CurrentMs < StartSec * 1000;
         _spotter.Update(t.Others ?? [], t.X, t.Y, t.Z, t.Kmh, live && !t.InPitLane, start, now);
@@ -165,23 +233,26 @@ public sealed class LedPanel
     // 핫랩은 연료를 신경 쓸 일이 없어 뺀다
     private static bool LowFuel(LiveState s, AccTelemetry t) => !s.Session.StartsWith("HOTLAP") && t.FuelPerLap > 0.1f && t.Fuel > 0 && t.Fuel / t.FuelPerLap < LowFuelLaps;
 
+    private const int RedFlag = 100;     // graphics.flag에는 빨간 깃발이 없어 따로 온 값을 이 번호로 다룬다
+
     /// <summary>테두리로 줄여 보여도 되는 깃발. 나머지(체커·검정·페널티)는 계속 크게.</summary>
     private static bool Frames(string flag) => flag is "yellow" or "blue" or "white" or "green";
 
     private static (byte, byte, byte) FlagColor(string f) => f switch
     {
-        "yellow" => Yellow, "blue" => Blue, "white" => White, "green" => Green, "orange" or "penalty" => Amber, _ => Gray,
+        "yellow" => Yellow, "blue" => Blue, "white" => White, "green" => Green, "red" => Red, "orange" or "penalty" => Amber, _ => Gray,
     };
 
     private static string FlagLabel(string f) => f switch
     {
         "yellow" => "노란 깃발", "blue" => "파란 깃발", "white" => "하얀 깃발", "green" => "초록 깃발", "black" => "검은 깃발",
-        "checkered" => "체커 깃발", "penalty" => "페널티", "orange" => "검정·주황 깃발", _ => "",
+        "checkered" => "체커 깃발", "penalty" => "페널티", "orange" => "검정·주황 깃발", "red" => "빨간 깃발", _ => "",
     };
 
-    private static void DrawFlag(LedImage img, string flag, double now)
+    private void DrawFlag(LedImage img, string flag, double now)
     {
         img.Label = FlagLabel(flag);
+        if (Own(img, flag, now)) return;
         switch (flag)
         {
             case "checkered":
@@ -214,18 +285,19 @@ public sealed class LedPanel
     /// 옆 차 화살표. 차가 있는 쪽으로 흘러간다: 붙는 중 = 주황·천천히, 나란히 = 빨강·빠르게.
     /// 양쪽에 있으면 가운데에서 양쪽으로 벌어진다.
     /// </summary>
-    private static void DrawArrows(LedImage img, Side left, Side right, double now)
+    private void DrawArrows(LedImage img, Side left, Side right, double now)
     {
         if (left != Side.Clear && right != Side.Clear)
         {
+            img.Label = "양쪽에 차";
+            if (Own(img, "both", now)) return;
             Chevron(img, left, -1, 0, 3, now);
             Chevron(img, right, 1, 4, 7, now);
-            img.Label = "양쪽에 차";
         }
         else
         {
             bool l = left != Side.Clear;
-            Chevron(img, l ? left : right, l ? -1 : 1, 0, 7, now);
+            if (!Own(img, l ? "left" : "right", now, (l ? left : right) == Side.Near ? 0.5 : 1)) Chevron(img, l ? left : right, l ? -1 : 1, 0, 7, now);
             img.Label = (l ? "왼쪽 차 " : "오른쪽 차 ") + ((l ? left : right) == Side.Beside ? "나란히" : "붙는 중");
         }
     }
@@ -249,23 +321,111 @@ public sealed class LedPanel
         }
     }
 
-    private static void DrawInvalid(LedImage img)
+    private void DrawInvalid(LedImage img, double now)
     {
-        for (int k = 0; k < 8; k++) { img.Set(k, k, Red); img.Set(7 - k, k, Red); }
         img.Label = "랩 무효";
+        if (Own(img, "invalid", now)) return;
+        for (int k = 0; k < 8; k++) { img.Set(k, k, Red); img.Set(7 - k, k, Red); }
     }
 
-    private static void DrawPit(LedImage img, double now)
+    private void DrawPit(LedImage img, double now)
     {
-        img.Draw(Letter('P'), 1, 1, now % 1 < 0.5 ? Cyan : White);
         img.Label = "피트 리미터";
+        if (Own(img, "pit", now)) return;
+        img.Draw(Letter('P'), 1, 1, now % 1 < 0.5 ? Cyan : White);
     }
 
-    private static void DrawFuel(LedImage img)
+    /// <summary>피트 레인인데 리미터가 꺼져 있다: 빨간 P와 테두리가 깜빡인다.</summary>
+    private void DrawPitFast(LedImage img, double now)
     {
+        img.Label = "피트 레인 · 리미터 꺼짐";
+        if (Own(img, "pitspeed", now)) return;
+        img.Draw(Letter('P'), 1, 1, Red);
+        if (now % 0.5 < 0.25) img.Border(Red);
+    }
+
+    /// <summary>피트에서 나가는데 뒤에서 빠른 차가 온다: 파랑과 노랑 빗금이 흐른다.</summary>
+    private void DrawPitExit(LedImage img, double now)
+    {
+        img.Label = "피트 출구 · 뒤에 빠른 차";
+        if (Own(img, "pitexit", now)) return;
+        int step = (int)Math.Floor(now * 8);
+        for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) img.Set(x, y, (((x + y - step) % 8 + 8) % 8) < 2 ? Yellow : Blue);
+    }
+
+    /// <summary>위에서 본 차. 부딪힌 쪽이 빨갛게 깜빡인다 (0 앞, 1 뒤, 2 왼쪽, 3 오른쪽).</summary>
+    private void DrawDamage(LedImage img, int side, double now)
+    {
+        img.Label = "손상: " + (side switch { 0 => "앞", 1 => "뒤", 2 => "왼쪽", _ => "오른쪽" });
+        if (Own(img, "damage", now)) return;
+        img.Draw([".##.", "####", "####", "####", "####", ".##."], 2, 1, Gray);
+        if (now % 0.5 >= 0.3) return;
+        for (int k = 1; k < 7; k++)
+            switch (side)
+            {
+                case 0: img.Set(k, 0, Red); img.Set(k, 1, Red); break;
+                case 1: img.Set(k, 6, Red); img.Set(k, 7, Red); break;
+                case 2: img.Set(0, k, Red); img.Set(1, k, Red); break;
+                default: img.Set(6, k, Red); img.Set(7, k, Red); break;
+            }
+    }
+
+    /// <summary>다른 섹터에 노란 깃발: 맨 아랫줄의 왼쪽·가운데·오른쪽이 섹터 1·2·3.</summary>
+    private static void DrawYellowSectors(LedImage img, int mask)
+    {
+        var on = new List<int>();
+        for (int k = 0; k < 3; k++)
+            if ((mask >> k & 1) != 0) { on.Add(k + 1); img.Set(k * 3, 7, Yellow); img.Set(k * 3 + 1, 7, Yellow); }
+        img.Label = $"섹터 {string.Join("·", on)} 노란 깃발" + (img.Label.Length > 0 ? " + " + img.Label : "");
+    }
+
+    /// <summary>직접 그릴 수 있는 그림의 이름들.</summary>
+    public static readonly string[] ArtKeys = ["left", "right", "both", "yellow", "blue", "white", "green", "red", "checkered", "black", "orange", "penalty",
+        "invalid", "pit", "pitspeed", "pitexit", "damage", "fuel"];
+
+    /// <summary>처음 들어 있는 그림을 장면으로 뽑는다 (고쳐 그리기의 시작점).</summary>
+    public static LedArt BuiltIn(string key)
+    {
+        // 한 바퀴 도는 데 필요한 장수와 빠르기는 각 그리기 함수의 움직임에 맞췄다
+        (int n, int fps) = key switch
+        {
+            "left" or "right" or "both" => (6, 16), "yellow" or "blue" or "white" or "green" or "red" => (8, 11), "pitexit" => (8, 8),
+            "pit" or "penalty" => (2, 2), "pitspeed" or "damage" => (2, 4), _ => (1, 1),
+        };
+        var p = new LedPanel();
+        var art = new LedArt { Fps = fps };
+        for (int k = 0; k < n; k++)
+        {
+            var img = new LedImage();
+            double t = key switch
+            {
+                "yellow" or "blue" or "white" or "green" or "red" => k * 2 * Math.PI / 9 / n,
+                "penalty" => k * 0.7, "damage" => k * 0.4, _ => (k + 0.01) / fps,
+            };
+            switch (key)
+            {
+                case "left": p.DrawArrows(img, Side.Beside, Side.Clear, t); break;
+                case "right": p.DrawArrows(img, Side.Clear, Side.Beside, t); break;
+                case "both": p.DrawArrows(img, Side.Beside, Side.Beside, t); break;
+                case "invalid": p.DrawInvalid(img, t); break;
+                case "pit": p.DrawPit(img, t); break;
+                case "pitspeed": p.DrawPitFast(img, t); break;
+                case "pitexit": p.DrawPitExit(img, t); break;
+                case "damage": p.DrawDamage(img, 0, t); break;
+                case "fuel": p.DrawFuel(img, t); break;
+                default: p.DrawFlag(img, key, t); break;
+            }
+            art.Frames.Add(Convert.ToHexString(img.Rgb));
+        }
+        return art;
+    }
+
+    private void DrawFuel(LedImage img, double now)
+    {
+        img.Label = "연료 부족";
+        if (Own(img, "fuel", now)) return;
         // 주유기 모양
         img.Draw(["####..", "#..#.#", "#..#.#", "####.#", "####.#", "######"], 1, 1, Amber);
-        img.Label = "연료 부족";
     }
 
     private static void DrawGear(LedImage img, AccTelemetry t)

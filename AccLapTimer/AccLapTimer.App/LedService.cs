@@ -26,6 +26,8 @@ public sealed class LedService : IDisposable
     private volatile string _link = "";
     private volatile bool _linked;
     private volatile DemoRun? _demo;
+    private volatile LedOptions _opt;
+    private DemoRun? _idle;
 
     private sealed record DemoRun(string Name, double From, LedPanel Panel);
 
@@ -34,9 +36,13 @@ public sealed class LedService : IDisposable
     public LedService(AppSettings set, Func<bool, LedInput> input, Func<bool> previewing)
     {
         (_set, _input, _previewing) = (set, input, previewing);
+        _opt = set.LedOptions();
         _thread = new Thread(Run) { IsBackground = true, Name = "LED 패널" };
         _thread.Start();
     }
+
+    /// <summary>끈 알림이나 직접 그린 그림이 바뀌었을 때.</summary>
+    public void Reload() => _opt = _set.LedOptions();
 
     /// <summary>미리보기를 몇 초 동안 보여 준다 (연결된 패널에도). "dir" = 방향 확인, 빈 글자 = 그만.</summary>
     public void Demo(string name) =>
@@ -98,11 +104,21 @@ public sealed class LedService : IDisposable
         {
             double t = now - d.From;
             if (d.Name == "dir") { if (t < 30) return LedPanel.Orientation(); }
-            else if (t < LedDemo.Seconds) return d.Panel.Next(LedDemo.Input(d.Name, t, DateTime.Now), t);
+            else if (t < LedDemo.Seconds) return d.Panel.Next(DemoInput(d.Name, t), t);
             _demo = null;
         }
-        return _panel.Next(_input(_set.LedClock), now);
+        var i = _input(_set.LedClock) with { Opt = _opt };
+        var img = _panel.Next(i, now);
+        if (!_set.LedIdleDemo || i.State.State is GameState.Live or GameState.Pause) { _idle = null; return img; }
+        // 쉬는 동안 시연을 차례로 되풀이
+        if (_idle == null || now - _idle.From >= LedDemo.Seconds)
+            _idle = new DemoRun(LedDemo.Names[_idle == null ? 0 : (Array.IndexOf(LedDemo.Names, _idle.Name) + 1) % LedDemo.Names.Length], now, new LedPanel());
+        return _idle.Panel.Next(DemoInput(_idle.Name, now - _idle.From), now - _idle.From);
     }
+
+    // 버튼을 눌러 볼 때는 꺼 둔 알림도 보여 준다
+    private LedInput DemoInput(string name, double t) =>
+        LedDemo.Input(name, t, DateTime.Now) with { Opt = _opt with { Off = LedOptions.Default.Off } };
 
     /// <summary>
     /// 보드 찾기: ESP32-C3의 USB(제조사 번호 303A) 포트만 열어 보고, 물었을 때 이름을 대는 것을 쓴다.

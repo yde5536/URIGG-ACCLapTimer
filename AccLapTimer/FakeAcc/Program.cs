@@ -98,6 +98,12 @@ try
             F(phy, AccLayout.Physics.BrakeTemp + k * 4, (float)((k < 2 ? 420 : 320) + (braking ? 90 : 0) + 20 * wave));
         }
         I(gfx, AccLayout.Graphics.Flag, yellow ? 2 : 0);
+        if (traffic)                             // 10초마다: 섹터 2 노란 깃발 3초, 그 뒤 왼쪽 손상
+        {
+            double u = drive.Elapsed.TotalSeconds;
+            I(gfx, AccLayout.Graphics.GlobalYellow1 + 4, u % 10 < 3 ? 1 : 0);
+            F(phy, AccLayout.Physics.CarDamage + 8, (int)((u + 5) / 10) * 15);
+        }
         I(gfx, AccLayout.Graphics.IEstimatedLapTime, lapMs);
         I(gfx, AccLayout.Graphics.IDeltaLapTime, (int)(t * 0.002));
     }

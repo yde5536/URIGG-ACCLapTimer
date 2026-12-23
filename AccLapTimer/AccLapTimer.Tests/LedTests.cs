@@ -87,6 +87,75 @@ public class LedTests
         foreach (var n in LedDemo.Names) Assert.All(Play(n), i => Assert.Contains(i.Rgb, b => b > 0));
     }
 
+    [Fact]
+    public void NewSignals_ShowWhatTheySay()
+    {
+        void Has(string name, string label) => Assert.Contains(Play(name), i => i.Label.Contains(label));
+        Has("yellowsector", "섹터 2 노란 깃발 + 기어"); Has("yellowsector", "섹터 1·3 노란 깃발"); Has("red", "빨간 깃발"); Has("pitspeed", "리미터 꺼짐");
+        Has("pitexit", "피트 출구 · 뒤에 빠른 차"); foreach (var s in new[] { "앞", "뒤", "왼쪽", "오른쪽" }) Has("damage", "손상: " + s);
+        Assert.DoesNotContain(Play("shift"), i => i.Label.Contains("손상") || i.Label.Contains("출구"));
+    }
+
+    [Fact]
+    public void ModulesCanBeTurnedOff()
+    {
+        (string Demo, string Module, string Label)[] all = [("left", "spotter", "차"), ("shift", "gear", "기어"), ("sector", "sector", "섹터"), ("invalid", "invalid", "무효"),
+            ("pit", "limiter", "리미터"), ("pitspeed", "pitspeed", "꺼짐"), ("pitexit", "pitexit", "출구"), ("damage", "damage", "손상"), ("fuel", "fuel", "연료")];
+        Assert.Equal(LedOptions.Modules.Order(), all.Select(a => a.Module).Order());
+        foreach (var (demo, module, label) in all)
+        {
+            var p = new LedPanel();
+            var opt = LedOptions.Default with { Off = new HashSet<string> { module } };
+            for (double t = 0; t < LedDemo.Seconds; t += 0.05) Assert.DoesNotContain(label, p.Next(LedDemo.Input(demo, t, At) with { Opt = opt }, t).Label);
+        }
+        var q = new LedPanel();                                             // 기어를 꺼도 깃발은 나오고 이름에 "+"가 남지 않는다
+        for (double t = 0; t < 5; t += 0.05) Assert.False(q.Next(LedDemo.Input("blue", t, At) with { Opt = LedOptions.Default with { Off = new HashSet<string> { "gear" } } }, t).Label.Contains('+'));
+    }
+
+    [Fact]
+    public void Damage_IgnoresOldDamageAndRepairs()
+    {
+        var p = new LedPanel();
+        var i = LedDemo.Input("none", 0, At);
+        string At_(float[] d, double t) => p.Next(i with { Tele = i.Tele! with { Damage = d } }, t).Label;
+        Assert.DoesNotContain("손상", At_([50, 0, 0, 0], 0));                // 처음부터 있던 손상
+        Assert.DoesNotContain("손상", At_([0, 0, 0, 0], 1));                 // 고침
+        Assert.Contains("손상: 왼쪽", At_([0, 0, 20, 5], 2));
+        Assert.DoesNotContain("손상", At_([0, 0, 20, 5], 6));
+    }
+
+    [Fact]
+    public void EveryArtKey_StartsFromBuiltIn_AndOwnArtReplacesIt()
+    {
+        string only = string.Concat(Enumerable.Repeat("010203", 64));
+        foreach (var key in LedPanel.ArtKeys)
+        {
+            var a = LedPanel.BuiltIn(key);
+            Assert.True(a.Ok, key);
+            Assert.Contains(a.Frames, f => f.Any(c => c != '0'));
+            Assert.Contains(key, LedDemo.Names);
+            if (a.Frames.Count > 1) Assert.True(a.Frames.Distinct().Count() > 1, key);
+            var opt = LedOptions.Default with { Art = new Dictionary<string, LedArt> { [key] = new() { Frames = [only] } } };
+            var p = new LedPanel(); bool shown = false;
+            for (double t = 0; t < LedDemo.Seconds; t += 0.05) shown |= Convert.ToHexString(p.Next(LedDemo.Input(key, t, At) with { Opt = opt }, t).Rgb) == only;
+            Assert.True(shown, key);
+        }
+        Assert.False(new LedArt { Frames = ["zz"] }.Ok);
+        Assert.False(new LedArt { Frames = [] }.Ok);
+        Assert.False(new LedArt { Fps = 0, Frames = [only] }.Ok);
+    }
+
+    [Fact]
+    public void SharedMemory_ReadsFlagsAndDamage()
+    {
+        var phy = new byte[AccLayout.PhysicsSize]; var gfx = new byte[AccLayout.GraphicsSize]; var st = new byte[AccLayout.StaticSize];
+        BinaryPrimitives.WriteInt32LittleEndian(gfx.AsSpan(1508), 1);        // globalYellow2
+        BinaryPrimitives.WriteInt32LittleEndian(gfx.AsSpan(1528), 1);        // globalRed
+        BinaryPrimitives.WriteSingleLittleEndian(phy.AsSpan(232), 12.5f);    // carDamage[2]
+        var t = AccSharedMemory.Parse(phy, gfx, st).Tele!;
+        Assert.Equal((2, true, 12.5f), (t.YellowSectors, t.RedFlag, t.Damage![2]));
+    }
+
     [Theory]
     [InlineData("left", -1)] [InlineData("right", 1)]
     public void ArrowMovesTowardTheCar(string name, int dir)
@@ -162,6 +231,6 @@ public class LedTests
         F(AccLayout.Graphics.CarCoordinates + 12, 13); F(AccLayout.Graphics.CarCoordinates + 16, 2); F(AccLayout.Graphics.CarCoordinates + 20, 21);
         var t = AccSharedMemory.Parse(phy, gfx, st).Tele!;
         Assert.Equal((13f, 2f, 21f), (t.X, t.Y, t.Z));
-        Assert.Equal([new CarSpot(10, 1, 20)], t.Others!);                  // 나와 빈 칸(0,0)은 뺀다
+        Assert.Equal([new CarSpot(10, 1, 20, 7)], t.Others!);                  // 나와 빈 칸(0,0)은 뺀다
     }
 }

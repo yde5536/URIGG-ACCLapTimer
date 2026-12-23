@@ -11,10 +11,11 @@ public sealed record AccTelemetry(
     int Tc, int TcCut, int Abs, int EngineMap, bool PitLimiter,
     float AirTemp, float RoadTemp, int Grip, float Rain, int Flag, float Kmh,
     float SessionLeftMs, int GameDeltaMs, int EstimatedMs, int LastMs, int BestMs, int ActiveCars, float X, float Z,
-    float Y = 0, CarSpot[]? Others = null, bool InPitLane = false);
+    float Y = 0, CarSpot[]? Others = null, bool InPitLane = false,
+    int YellowSectors = 0, bool RedFlag = false, float[]? Damage = null);
 
 /// <summary>다른 차 한 대의 위치 (m). 옆 차 알림에 쓴다.</summary>
-public readonly record struct CarSpot(float X, float Y, float Z);
+public readonly record struct CarSpot(float X, float Y, float Z, int Id = 0);
 
 /// <summary>한 번 읽은 공유 메모리 값 (필요한 것만).</summary>
 public sealed record AccSnapshot(
@@ -150,6 +151,9 @@ public sealed class AccSharedMemory : IDisposable
             {
                 Y = F(gfx, coord + 4), Others = OtherCars(gfx, active, idx),
                 InPitLane = I(gfx, AccLayout.Graphics.IsInPitLane) != 0 || I(gfx, AccLayout.Graphics.IsInPit) != 0,
+                YellowSectors = Enumerable.Range(0, 3).Sum(k => I(gfx, AccLayout.Graphics.GlobalYellow1 + k * 4) != 0 ? 1 << k : 0),
+                RedFlag = I(gfx, AccLayout.Graphics.GlobalRed) != 0,
+                Damage = [.. Enumerable.Range(0, 4).Select(k => F(phy, AccLayout.Physics.CarDamage + k * 4))],
             });
     }
 
@@ -162,7 +166,7 @@ public sealed class AccSharedMemory : IDisposable
             if (i == me) continue;
             int at = AccLayout.Graphics.CarCoordinates + i * 12;
             float F(int off) => BinaryPrimitives.ReadSingleLittleEndian(gfx.AsSpan(at + off));
-            var c = new CarSpot(F(0), F(4), F(8));
+            var c = new CarSpot(F(0), F(4), F(8), BinaryPrimitives.ReadInt32LittleEndian(gfx.AsSpan(AccLayout.Graphics.CarId + i * 4)));
             if (c.X != 0 || c.Z != 0) list.Add(c);       // 0,0 = 빈 칸 (트랙에 없는 차)
         }
         return [.. list];

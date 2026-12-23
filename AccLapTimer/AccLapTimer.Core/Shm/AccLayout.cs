@@ -34,6 +34,7 @@ public static class AccLayout
         public const int Rpm = 20;
         public const int WheelsPressure = 88;       // float[4] psi (FL FR RL RR)
         public const int TyreCoreTemp = 152;        // float[4] °C
+        public const int CarDamage = 224;           // float[5] 앞·뒤·왼쪽·오른쪽·합계
         public const int PitLimiterOn = 248;
         public const int AirTemp = 288;
         public const int RoadTemp = 292;
@@ -75,6 +76,8 @@ public static class AccLayout
         public const int IDeltaLapTime = 1360;    // 게임이 계산한 델타(ms)
         public const int IEstimatedLapTime = 1396;
         public const int FuelEstimatedLaps = 1412;
+        public const int GlobalYellow1 = 1504;    // int[3] 섹터 1·2·3에 노란 깃발
+        public const int GlobalRed = 1528;
         public const int TrackGripStatus = 1556;  // GripName 참고
         public const int RainIntensity = 1560;
     }

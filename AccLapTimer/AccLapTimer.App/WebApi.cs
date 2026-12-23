@@ -58,6 +58,7 @@ public sealed class WebApi(AppServices svc, MainWindow win)
             "/api/records" => WebData.Records(store, r.Q("track"), r.Q("car"), r.Q("all") == "1"),
             "/api/comparelist" => WebData.CompareList(store, r.Q("track"), r.Q("car"), r.Q("other") == "1"),
             "/api/week" => WebData.Week(store, int.TryParse(r.Q("back"), out var back) ? Math.Clamp(back, 0, 520) : 0),
+            "/api/ledart" => LedArtJson(r.Q("name")),
             "/api/csv" => DashJson.S(new { name = CsvName(r.Q("tn"), r.Q("cn")), csv = WebData.Csv(store, r.Q("track"), r.Q("car"), r.Q("tn"), r.Q("cn")) }),
             "/api/compare" => WebData.Compare(store, Id("a"), Id("b")),
             "/api/overall" => WebData.Overall(store, r.Q("track"), r.Q("car")),
@@ -100,9 +101,19 @@ public sealed class WebApi(AppServices svc, MainWindow win)
             remote, version = Updater.Current.ToString(), dbPath = s.DbPath, saveTraces = s.SaveTraces, alwaysOnTop = s.AlwaysOnTop,
             pbSound = s.PbSound, purpleSound = s.PurpleSound, autoUpdate = s.AutoUpdate, widget = s.ShowWidget, autoStart,
             update = new { status = u.Status, available = u.Available?.Version.ToString(), busy = u.Busy },
-            ledEnabled = s.LedEnabled, ledClock = s.LedClock, ledBrightness = s.LedBrightness, ledRotate = s.LedRotate, ledZigzag = s.LedZigzag,
+            ledEnabled = s.LedEnabled, ledClock = s.LedClock, ledBrightness = s.LedBrightness, ledRotate = s.LedRotate, ledZigzag = s.LedZigzag, ledIdleDemo = s.LedIdleDemo,
+            ledOff = s.LedOff, ledArt = s.LedArt.Keys,
             dashEnabled = s.DashEnabled, port = s.DashPort, lanError = _lanError, lan,
         });
+    }
+
+    /// <summary>LED 그림 한 가지: 직접 그린 것이 없으면 처음 들어 있는 그림.</summary>
+    private string? LedArtJson(string name)
+    {
+        if (!LedPanel.ArtKeys.Contains(name)) return null;
+        bool own = svc.Settings.LedArt.TryGetValue(name, out var a) && a.Ok;
+        if (!own) a = LedPanel.BuiltIn(name);
+        return DashJson.S(new { own, fps = a!.Fps, frames = a.Frames });
     }
 
     private string Qr(string text)
@@ -133,6 +144,7 @@ public sealed class WebApi(AppServices svc, MainWindow win)
             case "autoUpdate": s.AutoUpdate = v.GetBoolean(); break;
             case "ledEnabled": s.LedEnabled = v.GetBoolean(); break;
             case "ledClock": s.LedClock = v.GetBoolean(); break;
+            case "ledIdleDemo": s.LedIdleDemo = v.GetBoolean(); break;
             case "ledZigzag": s.LedZigzag = v.GetBoolean(); break;
             case "ledRotate": s.LedRotate = v.GetInt32() & 3; break;
             case "ledBrightness": s.LedBrightness = Math.Clamp(v.GetInt32(), 5, 100); break;
@@ -166,6 +178,30 @@ public sealed class WebApi(AppServices svc, MainWindow win)
         {
             case "chime": Sound.PlayChime(); return null;
             case "purple": Sound.PlayPurple(); return null;
+            case "ledModule":
+            {
+                string m = b.GetProperty("name").GetString() ?? "";
+                if (!LedOptions.Modules.Contains(m)) return null;
+                svc.Settings.LedOff = [.. svc.Settings.LedOff.Where(x => x != m), .. b.GetProperty("on").GetBoolean() ? Array.Empty<string>() : [m]];
+                svc.Settings.Save(); svc.Led.Reload();
+                return null;
+            }
+            case "ledArtSet":
+            {
+                string k = b.GetProperty("name").GetString() ?? "";
+                if (!LedPanel.ArtKeys.Contains(k)) return null;
+                var all = new Dictionary<string, LedArt>(svc.Settings.LedArt);
+                if (b.TryGetProperty("frames", out var fr) && fr.ValueKind == JsonValueKind.Array)
+                {
+                    var a = new LedArt { Fps = b.GetProperty("fps").GetInt32(), Frames = [.. fr.EnumerateArray().Select(f => f.GetString() ?? "")] };
+                    if (!a.Ok) return "그림을 저장하지 못했습니다.";
+                    all[k] = a;
+                }
+                else all.Remove(k);                       // 원래 그림으로
+                svc.Settings.LedArt = all;
+                svc.Settings.Save(); svc.Led.Reload();
+                return null;
+            }
             case "ledDemo": svc.Led.Demo(b.GetProperty("name").GetString() ?? ""); return null;
             case "update": return await Update();
             case "changeDb": return ChangeDb();

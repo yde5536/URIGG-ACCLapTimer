@@ -37,13 +37,24 @@ tabs.settings = (() => {
       ${opt('ledEnabled', 'USB로 연결한 LED 패널 쓰기', '')}
       <div class="muted" id="stLedLink" style="font-size:13px;margin-top:8px"></div>
       <div class="led"><canvas id="stLed" role="img" aria-label="LED 패널 미리보기"></canvas>
-        <div><div class="label">미리보기</div><div class="t" id="stLedLabel"></div>
-          <div class="btns pc" id="stLedDemo"></div></div></div>
+        <div><div class="label">미리보기</div><div class="t" id="stLedLabel"></div></div></div>
+      <div class="ledrows pc" id="stLedDemo"></div>
       <div class="opt pc"><div><div class="t">밝기</div></div><input type="range" id="stLedBright" min="5" max="100" step="5" aria-label="LED 밝기" data-led><span class="mono" id="stLedBrightV" style="width:44px;text-align:right"></span></div>
       ${opt('ledClock', '쉬는 동안 시계 보이기', '')}
+      ${opt('ledIdleDemo', '쉬는 동안 시연 돌리기', '')}
       <div class="opt pc"><div><div class="t">방향 맞추기</div><div class="d">방향 확인을 누르고, 패널의 화살표가 위를 가리킬 때까지 돌려 주세요. 그림이 깨져 보이면 지그재그를 바꿔 주세요.</div></div>
         <button class="btn" data-demo="dir">방향 확인</button><button class="btn" id="stLedRotate">90도 돌리기</button></div>
       ${opt('ledZigzag', '지그재그로 이어진 패널', '')}
+      <div class="opt pc"><div><div class="t">그림 직접 그리기</div></div><button class="btn" id="stArtOpen">열기</button></div>
+      <div class="inner ledart" id="stArt" hidden>
+        <div class="filters"><select id="stArtKey" aria-label="바꿀 그림"></select><span class="muted" id="stArtOwn"></span></div>
+        <div class="led"><canvas id="stArtCv" aria-label="그림판"></canvas><div>
+          <div class="btns" id="stArtPal"></div>
+          <div class="btns" style="margin-top:12px"><button class="btn sm" id="stArtPrev" aria-label="앞 장면">◀</button><span class="mono" id="stArtN" style="align-self:center"></span><button class="btn sm" id="stArtNext" aria-label="다음 장면">▶</button>
+            <button class="btn sm" id="stArtAdd">장면 추가</button><button class="btn sm" id="stArtDel">장면 삭제</button><button class="btn sm" id="stArtClear">비우기</button><button class="btn sm" id="stArtPlay">재생</button></div>
+          <div class="filters" style="margin-top:12px"><span class="muted">1초에</span><input type="number" id="stArtFps" min="1" max="20" style="width:72px" aria-label="1초에 보일 장면 수"><span class="muted">장면</span></div>
+          <div class="btns" style="margin-top:12px"><button class="btn primary" id="stArtSave">저장</button><button class="btn" id="stArtReset">원래 그림으로</button></div></div></div>
+      </div>
     </div>
     <div class="panel gap"><h2>업데이트</h2>
       <div class="opt" style="margin-top:14px"><div><div class="t" id="stVersion"></div><div class="d" id="stUpdate"></div></div><button class="btn pc" id="stUpdateBtn" data-do="update">업데이트 확인</button></div>
@@ -85,9 +96,17 @@ tabs.settings = (() => {
   $('#stPortApply', el).onclick = async () => { await set('port', $('#stPort', el).value); load(); };
 
   // ---- LED 패널 미리보기: 설정을 보고 있는 동안만 받는다 ----
-  const DEMOS = [['left', '왼쪽 차'], ['right', '오른쪽 차'], ['both', '양쪽 차'], ['yellow', '노란 깃발'], ['yellowcar', '깃발 + 옆 차'], ['blue', '파란 깃발'],
-    ['checkered', '체커 깃발'], ['invalid', '랩 무효'], ['shift', '변속'], ['sector', '섹터'], ['pit', '피트 리미터'], ['fuel', '연료 부족'], ['clock', '시계']];
-  $('#stLedDemo', el).innerHTML = DEMOS.map(([k, n]) => `<button class="btn sm" data-demo="${k}">${n}</button>`).join('');
+  // [끄는 이름(없으면 늘 켜짐), 제목, [[시연, 버튼 글자]…]]
+  const DEMOS = [
+    ['', '깃발', [['yellow', '노랑'], ['yellowsector', '다른 섹터 노랑'], ['blue', '파랑'], ['white', '하양'], ['green', '초록'], ['red', '빨강'], ['checkered', '체커'], ['black', '검정'], ['orange', '검정·주황'], ['penalty', '페널티']]],
+    ['spotter', '옆 차', [['left', '왼쪽'], ['right', '오른쪽'], ['both', '양쪽'], ['yellowcar', '깃발과 함께']]],
+    ['gear', '기어와 변속', [['shift', '보기']]], ['sector', '섹터 비교', [['sector', '보기']]], ['invalid', '랩 무효', [['invalid', '보기']]],
+    ['limiter', '피트 리미터', [['pit', '보기']]], ['pitspeed', '피트에서 리미터 꺼짐', [['pitspeed', '보기']]], ['pitexit', '피트 출구에 빠른 차', [['pitexit', '보기']]],
+    ['damage', '차 손상', [['damage', '보기']]], ['fuel', '연료 부족', [['fuel', '보기']]], ['', '시계', [['clock', '보기']]]];
+  $('#stLedDemo', el).innerHTML = DEMOS.map(([m, t, list]) => `<div class="opt"><div class="t">${t}</div>
+    <div class="btns">${list.map(([k, n]) => `<button class="btn sm" data-demo="${k}" aria-label="${t} ${n}">${n}</button>`).join('')}</div>
+    ${m ? `<label class="switch"><input type="checkbox" data-mod="${m}" aria-label="${t}"><span></span></label>` : '<span class="nosw"></span>'}</div>`).join('');
+  for (const i of $$('[data-mod]', el)) i.onchange = async () => { await act('ledModule', { name: i.dataset.mod, on: i.checked }); load(); };
   for (const b of $$('[data-demo]', el)) b.onclick = () => act('ledDemo', { name: b.dataset.demo });
   $('#stLedRotate', el).onclick = async () => { await set('ledRotate', ((settings?.ledRotate || 0) + 1) % 4); await act('ledDemo', { name: 'dir' }); load(); };
   const bright = $('#stLedBright', el);
@@ -100,15 +119,15 @@ tabs.settings = (() => {
     ledEs.onmessage = e => {
       if (current !== 'settings' || document.hidden) { ledEs.close(); ledEs = null; return; }
       const f = JSON.parse(e.data); if (!f.rgb) return;
-      drawLed(f.rgb);
+      drawLed($('#stLed', el), f.rgb);
       $('#stLedLabel', el).textContent = f.label || '꺼짐';
       const l = $('#stLedLink', el); l.textContent = f.link || (settings?.ledEnabled ? 'LED 보드를 찾는 중' : ''); l.style.color = f.linked ? C.green : '';
       for (const b of $$('[data-demo]', el)) b.classList.toggle('primary', b.dataset.demo === f.demo);
     };
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden && current === 'settings') ledOpen(); });
-  function drawLed(hex) {
-    const cv = $('#stLed', el), n = Math.round(cv.clientWidth * devicePixelRatio); if (!n) return;
+  function drawLed(cv, hex) {
+    const n = Math.round(cv.clientWidth * devicePixelRatio); if (!n) return;
     if (cv.width !== n) cv.width = cv.height = n;
     const c = cv.getContext('2d'), q = n / 8, gap = Math.max(1, q * 0.06);
     c.fillStyle = '#050607'; c.fillRect(0, 0, n, n);
@@ -119,11 +138,72 @@ tabs.settings = (() => {
     }
   }
 
+  // ---- 그림 직접 그리기 ----
+  const ARTS = [['left', '왼쪽 차'], ['right', '오른쪽 차'], ['both', '양쪽 차'], ['yellow', '노란 깃발'], ['blue', '파란 깃발'], ['white', '하얀 깃발'], ['green', '초록 깃발'], ['red', '빨간 깃발'],
+    ['checkered', '체커 깃발'], ['black', '검은 깃발'], ['orange', '검정·주황 깃발'], ['penalty', '페널티'], ['invalid', '랩 무효'], ['pit', '피트 리미터'], ['pitspeed', '피트에서 리미터 꺼짐'],
+    ['pitexit', '피트 출구에 빠른 차'], ['damage', '차 손상'], ['fuel', '연료 부족']];
+  const PAL = [['000000', '끄기'], ['FFFFFF', '하양'], ['FF0000', '빨강'], ['FF5A00', '주황'], ['FFAA00', '노랑'], ['00FF28', '초록'], ['00C8DC', '청록'], ['003CFF', '파랑'], ['AA00FF', '보라'], ['5A5A5A', '회색']];
+  const EMPTY = '0'.repeat(384), art = { key: 'left', frames: [EMPTY], at: 0, color: 'FF0000', timer: 0, dirty: false }, acv = $('#stArtCv', el);
+  fillSelect($('#stArtKey', el), ARTS.map(([value, text]) => ({ value, text })), art.key);
+  $('#stArtPal', el).innerHTML = PAL.map(([c, n]) => `<button class="sw" data-c="${c}" style="background:#${c}" aria-label="${n}" title="${n}"></button>`).join('')
+    + '<input type="color" id="stArtColor" aria-label="다른 색" value="#ff0000">';
+  function artDraw() {
+    drawLed(acv, art.frames[art.at]);
+    $('#stArtN', el).textContent = `${art.at + 1} / ${art.frames.length}`;
+    $('#stArtAdd', el).disabled = art.frames.length >= 16; $('#stArtDel', el).disabled = art.frames.length < 2;
+    $('#stArtPlay', el).textContent = art.timer ? '멈춤' : '재생';
+    for (const b of $$('[data-c]', el)) b.classList.toggle('on', b.dataset.c === art.color);
+  }
+  function artStop() { clearInterval(art.timer); art.timer = 0; }
+  async function artLoad() {
+    artStop();
+    const key = $('#stArtKey', el).value, r = await api('ledart', { name: key }); if (!r) return;
+    Object.assign(art, { key, frames: r.frames, at: 0, dirty: false });
+    $('#stArtFps', el).value = r.fps; $('#stArtOwn', el).textContent = r.own ? '직접 그린 그림' : '원래 그림';
+    artDraw();
+  }
+  $('#stArtOpen', el).onclick = e => {
+    const box = $('#stArt', el); box.hidden = !box.hidden; e.target.textContent = box.hidden ? '열기' : '닫기';
+    if (box.hidden) artStop(); else artLoad();
+  };
+  $('#stArtKey', el).onchange = e => {
+    if (art.dirty && !confirm('저장하지 않은 그림이 있습니다. 버리고 넘어갈까요?')) { e.target.value = art.key; return; }
+    artLoad();
+  };
+  for (const b of $$('[data-c]', el)) b.onclick = () => { art.color = b.dataset.c; artDraw(); };
+  $('#stArtColor', el).oninput = e => { art.color = e.target.value.slice(1).toUpperCase(); artDraw(); };
+  const paint = e => {
+    const r = acv.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / r.width * 8), y = Math.floor((e.clientY - r.top) / r.height * 8);
+    if (x < 0 || x > 7 || y < 0 || y > 7) return;
+    const i = (y * 8 + x) * 6, f = art.frames[art.at];
+    art.frames[art.at] = f.slice(0, i) + art.color + f.slice(i + 6); art.dirty = true; artDraw();
+  };
+  acv.onpointerdown = e => { artStop(); acv.setPointerCapture(e.pointerId); paint(e); };
+  acv.onpointermove = e => { if (e.buttons & 1) paint(e); };
+  const step = d => { artStop(); art.at = (art.at + d + art.frames.length) % art.frames.length; artDraw(); };
+  $('#stArtPrev', el).onclick = () => step(-1); $('#stArtNext', el).onclick = () => step(1);
+  $('#stArtAdd', el).onclick = () => { artStop(); art.frames.splice(art.at + 1, 0, art.frames[art.at]); art.at++; art.dirty = true; artDraw(); };
+  $('#stArtDel', el).onclick = () => { artStop(); art.frames.splice(art.at, 1); art.at = Math.min(art.at, art.frames.length - 1); art.dirty = true; artDraw(); };
+  $('#stArtClear', el).onclick = () => { artStop(); art.frames[art.at] = EMPTY; art.dirty = true; artDraw(); };
+  const fps = () => Math.min(20, Math.max(1, Math.round(+$('#stArtFps', el).value) || 1));
+  $('#stArtFps', el).onchange = e => { e.target.value = fps(); art.dirty = true; if (art.timer) { artStop(); artPlay(); } };
+  function artPlay() { art.timer = setInterval(() => { if (current !== 'settings') { artStop(); return; } art.at = (art.at + 1) % art.frames.length; artDraw(); }, 1000 / fps()); artDraw(); }
+  $('#stArtPlay', el).onclick = () => { if (art.timer) { artStop(); artDraw(); } else artPlay(); };
+  $('#stArtSave', el).onclick = async () => {
+    const r = await act('ledArtSet', { name: art.key, fps: fps(), frames: art.frames });
+    if (r?.ok) { await act('ledDemo', { name: art.key }); toast('그림을 저장했습니다.'); artLoad(); }
+  };
+  $('#stArtReset', el).onclick = async () => {
+    if (!confirm('직접 그린 그림을 지우고 원래 그림으로 되돌릴까요?')) return;
+    await act('ledArtSet', { name: art.key }); artLoad();
+  };
+
   async function load() {
     ledOpen();
     const s = settings = await api('settings');
     if (document.activeElement !== bright) bright.value = s.ledBrightness;
     $('#stLedBrightV', el).textContent = bright.value + '%';
+    for (const i of $$('[data-mod]', el)) i.checked = !s.ledOff.includes(i.dataset.mod);
     $('#stDb', el).textContent = s.dbPath;
     for (const i of $$('input[data-set]', el)) {
       const v = s[i.dataset.set];
