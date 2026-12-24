@@ -20,6 +20,7 @@ public sealed class AppSettings
     public int DashPort { get; set; } = DashDefaultPort;
     public string DashKey { get; set; } = "";
     public const int DashDefaultPort = 8730;
+    public DashLayout? DashLayout { get; set; }       // 대시보드 화면 구성 (없으면 처음 구성)
     public bool LedEnabled { get; set; }
     public int LedBrightness { get; set; } = 30;      // %
     public bool LedClock { get; set; } = true;
@@ -238,6 +239,7 @@ public sealed class AppServices : IDisposable
         Web.LiveSource = () => WebData.Live(Recorder.State, Settings.ShowWidget);
         Web.LedSource = Led.PreviewJson;
         Web.StartLocal();
+        SetDashLayout(Settings.DashLayout);
         if (Settings.DashEnabled) SetDash(true);
     }
 
@@ -261,6 +263,13 @@ public sealed class AppServices : IDisposable
         Settings.DashKey = WebServer.NewKey();
         Settings.Save();
         Web.Key = Settings.DashKey;
+    }
+
+    /// <summary>대시보드 화면 구성을 바꾼다. 열려 있는 대시보드도 바로 따라 바뀐다. null이면 처음 구성.</summary>
+    public void SetDashLayout(DashLayout? v)
+    {
+        Settings.DashLayout = v?.Clean();
+        Web.Layout = DashJson.S(Settings.DashLayout ?? new());
     }
 
     /// <summary>화면 타이머(0.1초마다)가 부른다: 타이밍 계산을 넘겨주고, 서킷이 바뀌면 지도를 새로 만든다.</summary>

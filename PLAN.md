@@ -62,6 +62,7 @@ ACC 공유 메모리(`Local\acpmf_physics`, `acpmf_graphics`, `acpmf_static`)를
 - [x] LED 테두리와 안쪽 숫자가 같은 색이면 숫자를 어둡게 (v1.17.1)
 - [x] 화면·장치 창(위젯·오버레이·LED·폰 연결을 설정에서 옮김, `Web/tab-devices.js` + DevicesWindow), LED 기어 숫자 그라데이션·차오르기, 옛 설치 파일 자동 삭제 (v1.18.0)
 - [x] 전체 재검토: 하나만 켜지게(SingleInstance), 저장 실패한 랩 다시 저장, 기록 파일 변경 실패 시 되돌리기, 일시정지 중 게임 종료 감지 등 9가지 (v1.18.1)
+- [x] 대시보드 화면 구성: 칸마다 항목 고르기, 탭 켜고 끄기(DashLayout, SSE "layout"). 화면·장치 창은 진짜 대시보드를 `?edit=1`로 띄워 견본 값으로 고치게 함. 항목 목록은 Dash/index.html의 ITEMS·PANELS 한 곳 (v1.19.0)
 - [ ] LED 패널을 실제 보드로 확인, 옆 차 판정 거리(Spotter)를 실제 주행으로 확인
 - [ ] 타이밍 위젯을 대시보드와 같은 HTML 한 벌로 (보류: 전체 화면 게임에서 초점을 뺏을 위험)
 

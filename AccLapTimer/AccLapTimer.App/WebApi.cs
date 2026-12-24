@@ -106,6 +106,7 @@ public sealed class WebApi(AppServices svc, MainWindow win)
             overlayRel = s.OverlayRel, overlayStd = s.OverlayStd, overlayCars = s.OverlayCars, overlaySize = s.OverlaySize, overlayClear = s.OverlayClear,
             overlayLap = s.OverlayLap, overlayTrend = s.OverlayTrend, overlayDemo = svc.OverlayDemoOn, overlayStatus = svc.Broadcast.Status,
             dashEnabled = s.DashEnabled, port = s.DashPort, lanError = _lanError, lan,
+            dashLayout = s.DashLayout ?? new(),
         });
     }
 
@@ -163,6 +164,7 @@ public sealed class WebApi(AppServices svc, MainWindow win)
                 try { AutoStart.Set(v.GetBoolean()); }
                 catch (Exception ex) { msg = $"자동 실행을 바꾸지 못했습니다. {ex.Message}"; }
                 return msg;
+            case "dashLayout": svc.SetDashLayout(v.ValueKind == JsonValueKind.Null ? null : v.Deserialize<DashLayout>(DashJson.Opt)); break;
             case "dashEnabled":
                 s.DashEnabled = v.GetBoolean();
                 s.Save();

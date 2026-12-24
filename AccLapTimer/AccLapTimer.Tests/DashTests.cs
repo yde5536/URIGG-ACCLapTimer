@@ -24,6 +24,18 @@ public class DashTests
     private static void W(byte[] b, int off, string v) => Encoding.Unicode.GetBytes(v).CopyTo(b, off);
 
     [Fact]
+    public void Layout_FillsWhatIsMissingOrBroken()
+    {
+        var y = new DashLayout { Cells = ["pos", "<b>", "none"], Panels = null!, Nums = ["kmh"], Pages = ["race", "nope", "drive"] }.Clean();
+        Assert.Equal(["pos", "tcc", "none", "bb", "map", "fuel", "fuellap", "fuelleft"], y.Cells);
+        Assert.Equal(DashLayout.DefaultPanels, y.Panels);
+        Assert.Equal(12, y.Nums.Length);
+        Assert.Equal("kmh", y.Nums[0]);
+        Assert.Equal(["drive", "race"], y.Pages);
+        Assert.Equal(DashLayout.AllPages, new DashLayout { Pages = [] }.Clean().Pages);
+    }
+
+    [Fact]
     public void SharedMemory_ParsesDashboardFields()
     {
         var s = Snapshot((phy, gfx, st) =>
@@ -138,6 +150,7 @@ public class DashTests
         {
             DashSource = () => "{\"state\":\"menu\"}",
             Track = "{\"id\":\"monza\"}",
+            Layout = "{\"cells\":[]}",
         };
         server.StartLocal();   // 빈 포트 아무거나, 이 PC 안에서만
 
@@ -149,6 +162,7 @@ public class DashTests
         string events = await Get(server.LocalPort, "/events", untilEnd: false);
         Assert.Contains("text/event-stream", events);
         Assert.Contains("event: track\ndata: {\"id\":\"monza\"}", events);
+        Assert.Contains("event: layout\ndata: {\"cells\":[]}", events);
         Assert.Contains("data: {\"state\":\"menu\"}", events);
     }
 

@@ -61,6 +61,14 @@ tabs.devices = (() => {
         </div>
       </section>
       <section data-sec="phone" hidden><h2>휴대폰·태블릿</h2>
+        <div class="seg pc" id="dvPhTabs"><button data-pt="link">연결</button><button data-pt="look">화면 구성</button></div>
+        <div data-pp="look" hidden>
+          <div class="btns" id="dvPgs">${[['drive', '주행'], ['track', '트랙'], ['timing', '타이밍'], ['race', '순위']].map(([k, t]) => `<button class="btn sm" data-pg="${k}">${t}</button>`).join('')}<label class="pgsw">대시보드에 보이기 <span class="switch"><input type="checkbox" id="dvPgOn" aria-label="이 탭을 대시보드에 보이기"><span></span></span></label></div>
+          <div class="dash-prev" id="dvPrev"></div>
+          <div id="dvPick"></div>
+          <div class="btns" style="margin-top:18px"><button class="btn sm" id="dvLayReset">처음 구성으로</button></div>
+        </div>
+        <div data-pp="link">
         ${opt('dashEnabled', '다른 기기에서 접속 허용')}
         <div class="warn" id="dvLanError" hidden></div>
         <div id="dvLan" hidden>
@@ -74,6 +82,7 @@ tabs.devices = (() => {
           <div class="opt pc" style="margin-top:8px"><div class="t">접속 키</div><button class="btn sm" data-do="newKey">새로 만들기</button></div>
           <div class="opt pc"><div class="t">포트</div><input type="number" id="dvPort" min="1024" max="65535" style="width:96px" aria-label="포트"><button class="btn sm" id="dvPortApply">적용</button></div>
           <div class="tips">· 휴대폰과 이 PC가 같은 와이파이에 있어야 합니다.<br>· 접속이 안 되면 Windows 방화벽에서 이 프로그램을 허용해 주세요.</div>
+        </div>
         </div>
       </section>
     </div></div>`);
@@ -266,6 +275,61 @@ tabs.devices = (() => {
     if (!confirm('직접 그린 그림을 지우고 원래 그림으로 되돌릴까요?')) return;
     await act('ledArtSet', { name: art.key }); artLoad();
   };
+
+  // ---- 대시보드 화면 구성: 진짜 대시보드를 견본 값으로 띄워 놓고 칸을 눌러 바꾼다 ----
+  let dash = null, pg = 'drive', slot = '';
+  const KIND = { c: 'cells', p: 'panels', n: 'nums' }, layout = () => settings.dashLayout;
+  function phoneTab(k) {
+    for (const b of $$('[data-pt]', el)) { b.classList.toggle('on', b.dataset.pt === k); b.setAttribute('aria-pressed', b.dataset.pt === k); }
+    for (const p of $$('[data-pp]', el)) p.hidden = p.dataset.pp !== k;
+    if (k !== 'look') { $('#dvPrev', el).replaceChildren(); dash = null; return; }
+    const f = document.createElement('iframe');
+    f.title = '대시보드 미리보기'; f.src = `/?k=${encodeURIComponent(KEY)}&edit=1`;
+    f.onload = () => { dash = f.contentWindow.DASH || null; if (!dash) return; dash.onpick = s => { slot = s; drawPick(); }; showPg(pg); };
+    $('#dvPrev', el).replaceChildren(f);
+  }
+  for (const b of $$('[data-pt]', el)) b.onclick = () => phoneTab(b.dataset.pt);
+  function showPg(k) {
+    pg = k; if (k !== 'drive' && slot[0] !== 'c' || k === 'timing' || k === 'race') slot = '';
+    drawLayout();
+  }
+  for (const b of $$('[data-pg]', el)) b.onclick = () => showPg(b.dataset.pg);
+  function drawLayout() {
+    if (!dash || !settings) return;
+    dash.apply(layout()); dash.page(pg);
+    const on = layout().pages;
+    for (const b of $$('[data-pg]', el)) { b.classList.toggle('primary', b.dataset.pg === pg); b.classList.toggle('offpg', !on.includes(b.dataset.pg)); }
+    const c = $('#dvPgOn', el); c.checked = on.includes(pg); c.disabled = c.checked && on.length === 1;   // 탭 하나는 남긴다
+    drawPick();
+  }
+  function drawPick() {
+    dash.select(slot);
+    const box = $('#dvPick', el);
+    if (!slot) { box.innerHTML = pg === 'drive' || pg === 'track' ? '<div class="muted hint">바꿀 칸을 누르세요.</div>' : ''; return; }
+    const i = +slot.slice(1), chips = (list, s, now) => `<div class="btns">${list.map(([id, t]) => `<button class="btn sm${id === now ? ' primary' : ''}" data-put="${s}" data-id="${id}">${t}</button>`).join('')}</div>`;
+    const panel = p => `<div class="label">${['왼쪽', '가운데', '오른쪽'][p]} 자리</div>` + chips(dash.panels, 'p' + p, layout().panels[p]);
+    box.innerHTML = slot[0] === 'p' ? panel(i)
+      : `<div class="label">${slot[0] === 'c' ? `아래 줄 ${i + 1}번째 칸` : `숫자 ${i % 4 + 1}`}</div>` + chips(dash.items, slot, layout()[KIND[slot[0]]][i]) + (slot[0] === 'n' ? panel(i >> 2) : '');
+    for (const b of $$('[data-put]', box)) b.onclick = () => put(b.dataset.put, b.dataset.id);
+  }
+  async function save(y) { settings.dashLayout = y; drawLayout(); await set('dashLayout', y); }
+  function put(s, id) {
+    const kind = KIND[s[0]], i = +s.slice(1), y = structuredClone(layout()), a = y[kind], from = s[0] === 'n' ? i - i % 4 : 0, to = s[0] === 'n' ? from + 4 : a.length;
+    // 같은 줄에 이미 있는 항목을 고르면 두 칸을 맞바꾼다
+    const j = id === 'none' || id === 'nums' ? -1 : a.findIndex((v, k) => v === id && k >= from && k < to);
+    if (j >= 0) a[j] = a[i];
+    a[i] = id;
+    if (s[0] === 'p') slot = id === 'nums' ? 'n' + i * 4 : s;
+    save(y);
+  }
+  $('#dvPgOn', el).onchange = e => {
+    const y = structuredClone(layout()); y.pages = ['drive', 'track', 'timing', 'race'].filter(p => p === pg ? e.target.checked : y.pages.includes(p)); save(y);
+  };
+  $('#dvLayReset', el).onclick = async () => {
+    if (!confirm('대시보드를 처음 구성으로 되돌릴까요?')) return;
+    slot = ''; await set('dashLayout', null); await load(); drawLayout();
+  };
+  phoneTab('link');
 
   // ---- 불러오기 ----
   let timer = 0;

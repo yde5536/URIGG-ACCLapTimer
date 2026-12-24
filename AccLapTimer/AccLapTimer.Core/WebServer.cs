@@ -34,7 +34,7 @@ public sealed class WebServer : IDisposable
     private TcpListener? _local, _lan;
     private CancellationTokenSource? _localCts, _lanCts;
     private readonly CancellationTokenSource _life = new();
-    private volatile string _dash = "{\"state\":\"wait\"}", _live = "{}", _track = "null";
+    private volatile string _dash = "{\"state\":\"wait\"}", _live = "{}", _track = "null", _layout = "null";
     private int _dashClients, _liveClients, _ledClients, _remoteClients, _version, _settingsVersion;
     private volatile string _led = "{}";
 
@@ -64,6 +64,9 @@ public sealed class WebServer : IDisposable
 
     /// <summary>대시보드 트랙 지도 (JSON, 없으면 "null").</summary>
     public string Track { get => _track; set => _track = value; }
+
+    /// <summary>대시보드 화면 구성 (JSON, 없으면 "null").</summary>
+    public string Layout { get => _layout; set => _layout = value; }
 
     public int LocalPort { get; private set; }
     public bool LanRunning => _lan != null;
@@ -293,7 +296,7 @@ public sealed class WebServer : IDisposable
 
     /// <summary>
     /// Server-Sent Events: 값이 바뀔 때마다 "data:"로 보낸다.
-    /// 대시보드는 트랙 지도가 바뀌면 "event: track", 앱 화면은 기록이 바뀌면 "event: changed".
+    /// 대시보드는 화면 구성이 바뀌면 "event: layout", 트랙 지도가 바뀌면 "event: track", 앱 화면은 기록이 바뀌면 "event: changed".
     /// </summary>
     private async Task Stream(NetworkStream s, Channel ch, bool remote, CancellationToken token)
     {
@@ -331,7 +334,7 @@ public sealed class WebServer : IDisposable
         }
         catch (Exception) { }
         await Write(s, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: keep-alive\r\nX-Accel-Buffering: no\r\n\r\nretry: 1000\n\n", token);
-        string? sentFrame = null, sentTrack = null;
+        string? sentFrame = null, sentTrack = null, sentLayout = null;
         int sentVersion = _version, sentSettings = _settingsVersion;
         var lastWrite = DateTime.UtcNow;
         while (!token.IsCancellationRequested)
@@ -339,6 +342,8 @@ public sealed class WebServer : IDisposable
             var sb = new StringBuilder();
             if (ch == Channel.Dash)
             {
+                var y = _layout;
+                if (!ReferenceEquals(y, sentLayout)) { sb.Append("event: layout\ndata: ").Append(y).Append("\n\n"); sentLayout = y; }
                 var t = _track;
                 if (!ReferenceEquals(t, sentTrack)) { sb.Append("event: track\ndata: ").Append(t).Append("\n\n"); sentTrack = t; }
             }
