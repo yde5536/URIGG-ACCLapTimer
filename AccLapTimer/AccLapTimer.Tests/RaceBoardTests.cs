@@ -46,6 +46,23 @@ public class RaceBoardTests
     private static double Num(string s) => double.Parse(s.Replace("−", "-"), System.Globalization.CultureInfo.InvariantCulture);
 
     [Fact]
+    public void ReusedCarNumber_AsksForTheNewName()
+    {
+        var b = new RaceBoard();
+        bool Car(double wall) => b.OnCar(new BcCar(7, 0, 1, 1, 150, 1, 0.5f, 1, null, null), wall);
+        void Name(string n) => b.OnEntry(new BcEntry(7, 32, "", 7, 0, [n]));
+        Name("먼저 있던 사람");
+        Assert.False(Car(0));                 // 처음 보는 차: 명단을 다시 받는다
+        Name("먼저 있던 사람");
+        Assert.True(Car(1));
+        Assert.True(Car(4));
+        Assert.False(Car(20));                // 나갔다가 같은 번호로 다시 나타남: 다른 사람일 수 있다
+        Assert.False(Car(20.1));              // 새 명단이 올 때까지 계속 묻는다
+        Name("새로 온 사람");
+        Assert.True(Car(20.2));
+    }
+
+    [Fact]
     public void GapIsTimeBetweenPassingTheSamePoint()
     {
         // 100초짜리 랩에서 0.03바퀴 앞 = 3.0초

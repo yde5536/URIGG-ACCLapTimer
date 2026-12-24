@@ -269,12 +269,11 @@ public sealed class WebApi(AppServices svc, MainWindow win)
     private async Task<string?> Update()
     {
         var u = svc.Updater;
-        if (u.Available == null) { await u.CheckAsync(); svc.Web.NotifyChanged(); return null; }
+        if (u.Available == null) { await u.CheckAsync(); return null; }
         if (svc.Recorder.State.State is GameState.Live or GameState.Pause &&
             MessageBox.Show(win, "지금 주행 중입니다. 업데이트하면 프로그램이 잠깐 닫혀 이번 랩 기록이 끊길 수 있습니다.\n계속할까요?",
                 "업데이트", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return null;
         if (await u.DownloadAsync() is string path) Updater.InstallAndExit(path);
-        svc.Web.NotifyChanged();
         return null;
     }
 

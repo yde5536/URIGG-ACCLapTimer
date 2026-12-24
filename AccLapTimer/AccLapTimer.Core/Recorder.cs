@@ -40,6 +40,9 @@ public sealed class Recorder : IDisposable
     private LapRow? _pb;
     private LapTrace? _pbTrace;
     private volatile bool _dataChanged;
+    // 아직 저장하지 못한 랩: 저장하다 오류가 나면(디스크가 가득 참, 파일이 잠김 등) 버리지 않고 다음 차례에 다시 저장한다
+    private readonly Queue<AbortedLap> _unsavedAborts = new();
+    private readonly Queue<(LapRecord Lap, LapConditions? Cond)> _unsavedLaps = new();
 
     public Recorder(LapStore store) => _store = store;
 
@@ -94,7 +97,7 @@ public sealed class Recorder : IDisposable
     {
         var clock = Stopwatch.StartNew();
         (int, int)? lastIds = null;
-        double lastChange = 0;
+        double lastChange = 0, lastProbe = 0;
         bool wasLive = false;
 
         while (!_cts.IsCancellationRequested)
@@ -123,7 +126,7 @@ public sealed class Recorder : IDisposable
                 // 2. 게임 종료 감지: packetId가 멈췄는지 (일시정지 중에는 멈추는 게 정상이라 제외)
                 var ids = (snap.PhysicsPacket, snap.GraphicsPacket);
                 if (ids != lastIds) { lastIds = ids; lastChange = now; }
-                else if (now - lastChange > StaleSeconds && snap.Status != AccLayout.StatusPause)
+                else if (now - lastChange > StaleSeconds && (snap.Status != AccLayout.StatusPause || GameGone(now, ref lastProbe)))
                 {
                     Save(_tracker.Flush());
                     _tracker.Reset();
@@ -167,6 +170,18 @@ public sealed class Recorder : IDisposable
         }
     }
 
+    /// <summary>
+    /// 일시정지 중에 게임이 꺼졌는지. 우리가 쥐고 있는 동안은 게임이 꺼져도 옛 값이 남아 계속 "일시정지"로 보이므로,
+    /// 몇 초마다 놓았다가 다시 열어 본다: 게임이 켜져 있으면 바로 다시 열린다.
+    /// </summary>
+    private bool GameGone(double now, ref double lastProbe)
+    {
+        if (now - lastProbe < StaleSeconds) return false;
+        lastProbe = now;
+        _shm.Close();
+        return !_shm.TryOpen();
+    }
+
     private LiveState BuildState(AccSnapshot s)
     {
         if (_pbKey != (s.Track, s.Car)) LoadPb(s.Track, s.Car);
@@ -208,19 +223,24 @@ public sealed class Recorder : IDisposable
     private void Save(List<LapRecord> records)
     {
         // 포기한 랩은 완주한 랩보다 먼저 일어난 일이라 먼저 남긴다
-        foreach (var a in _tracker.TakeAborted())
+        foreach (var a in _tracker.TakeAborted()) _unsavedAborts.Enqueue(a);
+        foreach (var r in records) _unsavedLaps.Enqueue((r, _meter.For(r.LapNumber)));
+        while (_unsavedAborts.TryPeek(out var a))
         {
             long asid = SessionFor(a.SessionGeneration, a.RecordedAt.AddMilliseconds(-a.ReachedMs), a.Track, a.Car, a.Session);
             _store.InsertAbort(a, asid, SaveTraces);
+            _unsavedAborts.Dequeue();
             LapAborted?.Invoke(a);
         }
-        foreach (var r in records)
+        while (_unsavedLaps.TryPeek(out var next))
         {
+            var r = next.Lap;
             // 세션은 첫 랩이 저장될 때 만든다 (랩 없이 끝난 세션은 남기지 않는다). 시작 시각은 첫 랩이 시작된 때.
             long sid = SessionFor(r.SessionGeneration, r.RecordedAt.AddMilliseconds(-r.LapTimeMs), r.Track, r.Car, r.Session);
             // 신기록 판정은 저장하기 "전"의 최고 기록과 비교해야 한다.
             var prev = _store.BestLap(r.Track, r.Car);
-            long id = _store.InsertLap(r, sid, SaveTraces, _meter.For(r.LapNumber));
+            long id = _store.InsertLap(r, sid, SaveTraces, next.Cond);
+            _unsavedLaps.Dequeue();
             bool clean = r.IsValid && !r.IsPitLap;
             bool pb = clean && (prev == null || r.LapTimeMs < prev.LapTimeMs);
             if (pb) _pbKey = null;   // 다음 상태 계산 때 새 개인 최고(와 주행 기록)를 다시 불러온다

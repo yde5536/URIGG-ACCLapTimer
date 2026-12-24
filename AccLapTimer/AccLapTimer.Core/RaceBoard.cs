@@ -45,12 +45,13 @@ public sealed class RaceBoard
     private readonly Lock _lock = new();
     private readonly Dictionary<int, Car> _cars = [];
     private readonly Dictionary<int, BcEntry> _entries = [];
+    private readonly HashSet<int> _recheck = [];   // 새로 나타난 차: 나간 사람의 번호를 다른 사람이 이어받았을 수 있어 명단을 다시 받는다
     private BcSession? _session;
     private double _moveWall = double.NaN, _frozen, _overWall = -1, _lastWall;
 
     public void Reset() { lock (_lock) { _cars.Clear(); _session = null; _moveWall = double.NaN; _overWall = -1; } }
 
-    public void OnEntry(BcEntry e) { lock (_lock) _entries[e.Id] = e; }
+    public void OnEntry(BcEntry e) { lock (_lock) { _entries[e.Id] = e; _recheck.Remove(e.Id); } }
 
     public void OnSession(BcSession s, double wall)
     {
@@ -71,7 +72,7 @@ public sealed class RaceBoard
     // 일시정지 동안 시간이 흐르면 간격이 늘어나 보인다. 온라인에서는 일시정지 화면에서도 차들이 달리므로, 차가 움직이는지로 판단한다.
     private double Clock(double wall) => (wall - _moveWall > FreezeSec ? _moveWall : wall) - _frozen;
 
-    /// <returns>참가 명단에 있는 차인지</returns>
+    /// <returns>참가 명단에서 이름을 아는 차인지 (false면 명단을 다시 받아야 한다)</returns>
     public bool OnCar(BcCar c, double wall)
     {
         lock (_lock)
@@ -83,12 +84,14 @@ public sealed class RaceBoard
             {
                 _cars[c.Id] = k = new Car { C = c, At = Clock(wall), SeenWall = wall };
                 k.Grid = race && !started;
+                _recheck.Add(c.Id);
                 k.U = Total(k, c);
             }
             else
             {
                 double d = c.Spline - k.C.Spline, dt = wall - k.SeenWall;
                 if (d < -0.5) d += 1; else if (d > 0.5) d -= 1;
+                if (dt > StaleSec) _recheck.Add(c.Id);
                 if (Math.Abs(d) > 1e-6)
                 {
                     if (wall - _moveWall > FreezeSec) _frozen += wall - _moveWall - 0.1;
@@ -118,7 +121,7 @@ public sealed class RaceBoard
                 p.Add((k.U, k.At));
                 if (p.Count > 400 && p[p.Count / 4].U < k.U - 1.05) p.RemoveRange(0, p.Count / 4);
             }
-            return _entries.TryGetValue(c.Id, out var e) && e.Names.Length == c.DriverCount;
+            return !_recheck.Contains(c.Id) && _entries.TryGetValue(c.Id, out var e) && e.Names.Length == c.DriverCount;
         }
     }
 

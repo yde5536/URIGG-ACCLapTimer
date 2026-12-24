@@ -32,6 +32,7 @@ function connect() {
   const es = new EventSource(`/api/live?k=${encodeURIComponent(KEY)}`);
   es.onmessage = e => { live = JSON.parse(e.data); onLive(); };
   es.addEventListener('changed', () => markStale());
+  es.addEventListener('settings', () => { tabs.settings.stale = true; if (current === 'settings') tabs.settings.load(); });
   es.onopen = () => { if (lastState === 'off') markStale(); };
   es.onerror = () => {
     if (live.state !== 'off') { live = { state: 'off' }; onLive(); }

@@ -70,7 +70,10 @@ public sealed class AppSettings
     public void Save()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        File.WriteAllText(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+        // 쓰는 도중에 꺼지면 설정이 통째로 사라지므로, 옆에 다 쓴 다음 바꿔치기한다
+        string tmp = FilePath + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+        File.Move(tmp, FilePath, overwrite: true);
     }
 }
 
@@ -166,19 +169,35 @@ public sealed class AppServices : IDisposable
         Recorder.Start();
     }
 
-    /// <summary>DB 위치를 바꾼다. move가 true면 기존 파일을 새 위치로 옮긴다.</summary>
+    /// <summary>
+    /// DB 위치를 바꾼다. move가 true면 기존 파일을 새 위치로 옮긴다.
+    /// 새 파일을 열 수 없으면(기록 파일이 아님, 쓸 수 없는 폴더 등) 원래 파일로 되돌리고 오류를 던진다: 기록이 멈춘 채로 남지 않게.
+    /// </summary>
     public void ChangeDbPath(string newPath, bool move)
     {
+        string old = Store.Path;
+        bool moved = false;
         Recorder.Dispose();
         LapStore.ReleaseFiles();   // 열린 연결을 닫아야 파일을 옮길 수 있다
-        if (move && File.Exists(Store.Path) && !File.Exists(newPath))
+        try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(newPath)!);
-            File.Move(Store.Path, newPath);
+            if (move && File.Exists(old) && !File.Exists(newPath))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(newPath)!);
+                File.Move(old, newPath);
+                moved = true;
+            }
+            OpenStore(newPath);
         }
-        Settings.DbPath = newPath;
+        catch (Exception)
+        {
+            LapStore.ReleaseFiles();
+            if (moved) File.Move(newPath, old);
+            OpenStore(old);
+            throw;
+        }
+        Settings.DbPath = newPath;     // 열리는 것을 확인한 뒤에만 남긴다: 못 여는 파일이 남으면 다음에 켜지지 않는다
         Settings.Save();
-        OpenStore(newPath);
         _dashTrackKey = null;
         NotifyDataChanged();
     }
@@ -282,8 +301,7 @@ public sealed class AppServices : IDisposable
             {
                 while (Recorder.State.State is GameState.Live or GameState.Pause)
                     await Task.Delay(TimeSpan.FromSeconds(5));
-                Updater.InstallAndExit(path);
-                return;
+                if (Settings.AutoUpdate) { Updater.InstallAndExit(path); return; }     // 기다리는 동안 껐으면 설치하지 않는다
             }
             await Task.Delay(TimeSpan.FromHours(6));
         }

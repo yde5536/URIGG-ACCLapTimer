@@ -221,7 +221,8 @@ public sealed class BcClient : IDisposable
         {
             if (!_wanted()) { _status = ""; _cts.Token.WaitHandle.WaitOne(300); continue; }
             try { Session(); }
-            catch (Exception ex) when (ex is SocketException or ObjectDisposedException) { Debug.WriteLine(ex); _cts.Token.WaitHandle.WaitOne(1000); }
+            // 이 스레드에서 새어 나간 오류는 프로그램 전체를 끝낸다 (랩 기록까지): 무엇이든 여기서 잡고 다시 연결한다
+            catch (Exception ex) { Debug.WriteLine(ex); _cts.Token.WaitHandle.WaitOne(1000); }
             Connected = false;
         }
     }

@@ -197,7 +197,7 @@ public sealed class LedPanel
         if (dimSame)
             for (int y = 1; y < LedImage.Size - 1; y++)
                 for (int x = 1; x < LedImage.Size - 1; x++)
-                    if (img.At(x, y) == c) img.Set(x, y, Scale(c, 0.35));
+                    if (img.At(x, y) == c) img.Set(x, y, Scale(c, c == White ? 0.6 : 0.35));   // 하양은 0.35면 너무 잿빛으로 보인다
         img.Border(c);
     }
 

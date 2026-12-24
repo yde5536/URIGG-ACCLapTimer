@@ -35,7 +35,7 @@ public partial class MainWindow : Window
         Topmost = s.AlwaysOnTop;
 
         _svc.Web.Api = new WebApi(_svc, this).Handle;
-        _svc.Updater.Changed += () => _svc.Web.NotifyChanged();
+        _svc.Updater.Changed += () => _svc.Web.NotifySettings();
 
         _timer.Tick += (_, _) => Tick();
         _timer.Start();

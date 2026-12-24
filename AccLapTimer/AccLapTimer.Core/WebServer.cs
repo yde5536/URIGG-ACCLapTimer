@@ -35,7 +35,7 @@ public sealed class WebServer : IDisposable
     private CancellationTokenSource? _localCts, _lanCts;
     private readonly CancellationTokenSource _life = new();
     private volatile string _dash = "{\"state\":\"wait\"}", _live = "{}", _track = "null";
-    private int _dashClients, _liveClients, _ledClients, _remoteClients, _version;
+    private int _dashClients, _liveClients, _ledClients, _remoteClients, _version, _settingsVersion;
     private volatile string _led = "{}";
 
     /// <param name="files">경로("/" 포함) → (Content-Type, 내용)</param>
@@ -75,6 +75,9 @@ public sealed class WebServer : IDisposable
 
     /// <summary>기록이 바뀌었을 때: 열린 앱 화면들이 다시 읽게 알린다.</summary>
     public void NotifyChanged() => Interlocked.Increment(ref _version);
+
+    /// <summary>설정 화면에만 보이는 값(업데이트 진행률 등)이 바뀌었을 때: 기록을 보는 화면은 다시 읽지 않는다.</summary>
+    public void NotifySettings() => Interlocked.Increment(ref _settingsVersion);
 
     /// <summary>이 PC 안에서만 받는 주소를 연다 (빈 포트 자동). PC 앱 창이 쓴다.</summary>
     public void StartLocal(int port = 0)
@@ -329,7 +332,7 @@ public sealed class WebServer : IDisposable
         catch (Exception) { }
         await Write(s, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nConnection: keep-alive\r\nX-Accel-Buffering: no\r\n\r\nretry: 1000\n\n", token);
         string? sentFrame = null, sentTrack = null;
-        int sentVersion = _version;
+        int sentVersion = _version, sentSettings = _settingsVersion;
         var lastWrite = DateTime.UtcNow;
         while (!token.IsCancellationRequested)
         {
@@ -343,6 +346,8 @@ public sealed class WebServer : IDisposable
             {
                 int v = _version;
                 if (v != sentVersion) { sb.Append("event: changed\ndata: ").Append(v).Append("\n\n"); sentVersion = v; }
+                int sv = _settingsVersion;
+                if (sv != sentSettings) { sb.Append("event: settings\ndata: ").Append(sv).Append("\n\n"); sentSettings = sv; }
             }
             var f = frame();
             if (!ReferenceEquals(f, sentFrame)) { sb.Append("data: ").Append(f).Append("\n\n"); sentFrame = f; }

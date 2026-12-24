@@ -474,7 +474,8 @@ public static class WebData
             offtrack = OffJson(store, map, offs, dayAll.Count(l => !l.IsValid), track, now, aborts, usual),
             // 다시 시작한 랩 (랩 시간 없음): 세션 표에 "기록 없음"으로 끼워 보여 준다
             aborts = aborts.Select(a => AbortJson(a)),
-            notes = store.Notes(dayAll.Where(l => l.SessionId != null).Select(l => l.SessionId!.Value)).ToDictionary(k => k.Key.ToString(), k => k.Value),
+            // 완주한 랩 없이 다시 시작한 랩만 있는 세션에도 메모를 쓸 수 있다
+            notes = store.Notes(dayAll.Select(l => l.SessionId).Concat(aborts.Select(a => (long?)a.SessionId)).OfType<long>()).ToDictionary(k => k.Key.ToString(), k => k.Value),
         });
     }
 

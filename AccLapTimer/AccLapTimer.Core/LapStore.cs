@@ -575,7 +575,6 @@ public sealed class LapStore
         return cmd.ExecuteScalar() != null;
     }
 
-    /// <summary>서킷에서 주행 기록이 있는 모든 차의 랩 (최근 순). 비교 탭에서 다른 차 랩과 비교할 때.</summary>
     /// <summary>주행 기록이 있는 랩 중 가장 최근 랩의 서킷·차량 (없으면 null).</summary>
     public (string Track, string Car)? LatestTracedCombo()
     {
@@ -589,6 +588,7 @@ public sealed class LapStore
         return r.Read() ? (r.GetString(0), r.GetString(1)) : null;
     }
 
+    /// <summary>서킷에서 주행 기록이 있는 모든 차의 랩 (최근 순). 비교 탭에서 다른 차 랩과 비교할 때.</summary>
     public List<LapRow> LapsWithTraceOnTrack(string track) =>
         QueryLaps("WHERE l.track=$t AND EXISTS(SELECT 1 FROM lap_traces t WHERE t.lap_id=l.id) ORDER BY l.recorded_at DESC, l.id DESC", ("$t", track));
 

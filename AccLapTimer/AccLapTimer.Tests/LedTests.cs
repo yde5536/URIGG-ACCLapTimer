@@ -105,7 +105,7 @@ public class LedTests
         for (double t = 0; t < 4; t += 0.05) img = p.Next(LedDemo.Input("white", t, At), t);
         Assert.Contains("하얀 깃발 + 기어 5", img.Label);
         Assert.Equal(((byte)255, (byte)255, (byte)255), img.At(0, 0));
-        Assert.Equal(((byte)89, (byte)89, (byte)89), img.At(1, 1));
+        Assert.Equal(((byte)153, (byte)153, (byte)153), img.At(1, 1));
         Assert.Equal(((byte)0, (byte)0, (byte)0), img.At(4, 2));
         // 최대 회전수에 가까워 숫자가 노래져도 노란 테두리와 섞이지 않는다
         var i = LedDemo.Input("yellow", 4, At);
@@ -142,7 +142,7 @@ public class LedTests
         // 테두리와 같은 색일 때는 그라데이션 없이 통째로 어둡게
         var white = Draw("white", 5000, GearStyle.Fade);
         Assert.Equal(white.At(3, 1), white.At(3, 6));
-        Assert.Equal((byte)89, white.At(3, 1).R);
+        Assert.Equal((byte)153, white.At(3, 1).R);
 
         static int Row(LedImage img, int y) => Enumerable.Range(1, 6).Max(x => (int)img.At(x, y).R);
     }

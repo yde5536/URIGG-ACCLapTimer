@@ -207,6 +207,11 @@ public class DashTests
             if (!notified && sb.ToString().Contains("data: {\"state\":\"wait\"}")) { server.NotifyChanged(); notified = true; }
         }
         Assert.Contains("event: changed", sb.ToString());
+        // 업데이트 진행률 같은 설정 값은 따로 알린다: 기록을 보는 화면이 다시 읽지 않게
+        sb.Clear();
+        server.NotifySettings();
+        while (!sb.ToString().Contains("event: settings")) sb.Append(Encoding.UTF8.GetString(buf, 0, await s.ReadAsync(buf, cts.Token)));
+        Assert.DoesNotContain("event: changed", sb.ToString());
     }
 
     private static async Task<string> Send(int port, string method, string path, string body)
