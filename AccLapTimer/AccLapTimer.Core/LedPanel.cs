@@ -92,8 +92,11 @@ public sealed class LedArt
     }
 }
 
+/// <summary>기어 숫자를 칠하는 방법: 단색, 위아래 그라데이션, 회전수만큼 아래부터 차오르기.</summary>
+public enum GearStyle { Solid, Fade, Fill }
+
 /// <summary>사용자가 고른 것: 끈 알림과 직접 그린 그림. 바꿀 때는 새로 만들어 통째로 갈아 끼운다.</summary>
-public sealed record LedOptions(IReadOnlySet<string> Off, IReadOnlyDictionary<string, LedArt> Art)
+public sealed record LedOptions(IReadOnlySet<string> Off, IReadOnlyDictionary<string, LedArt> Art, GearStyle Gear = GearStyle.Fade)
 {
     public static readonly LedOptions Default = new(new HashSet<string>(), new Dictionary<string, LedArt>());
 
@@ -168,19 +171,20 @@ public sealed class LedPanel
             DrawFlag(img, flag, now);
         else
         {
+            // 테두리 색: 깃발, 없으면 방금 지난 섹터. 기어 숫자가 테두리와 섞이지 않게 칠하려면 먼저 알아야 한다
+            (byte, byte, byte)? frame = flag.Length > 0 ? FlagColor(flag)
+                : !beside && now < _sectorUntil && _sectorPace != Pace.None && On("sector")
+                    ? _sectorPace == Pace.Purple ? Purple : _sectorPace == Pace.Green ? Green : Red : null;
             if (beside) DrawArrows(img, left, right, now);
             else if (now < _exitUntil && _spotter.FastBehind && On("pitexit")) DrawPitExit(img, now);
             else if (now < _damageUntil && On("damage")) DrawDamage(img, _damageSide, now);
             else if (now < _invalidUntil && On("invalid")) DrawInvalid(img, now);
             else if (t.PitLimiter && On("limiter")) DrawPit(img, now);
             else if (LowFuel(s, t) && now % FuelEverySec < FuelShowSec && On("fuel")) DrawFuel(img, now);
-            else if (On("gear")) DrawGear(img, t);
-            if (flag.Length > 0) { Frame(img, FlagColor(flag), !beside); img.Label = FlagLabel(flag) + " + " + img.Label; }
-            else if (!beside && now < _sectorUntil && _sectorPace != Pace.None && On("sector"))
-            {
-                Frame(img, _sectorPace == Pace.Purple ? Purple : _sectorPace == Pace.Green ? Green : Red, true);
-                img.Label = (_sectorPace == Pace.Yellow ? "섹터 느림" : "섹터 빠름") + " + " + img.Label;
-            }
+            else if (On("gear")) DrawGear(img, t, _opt.Gear, frame);
+            if (frame is { } fc) Frame(img, fc, !beside);
+            if (flag.Length > 0) { img.Label = FlagLabel(flag) + " + " + img.Label; }
+            else if (frame != null) img.Label = (_sectorPace == Pace.Yellow ? "섹터 느림" : "섹터 빠름") + " + " + img.Label;
             else if (!beside && t.YellowSectors != 0) DrawYellowSectors(img, t.YellowSectors);
             if (img.Label.EndsWith(" + ")) img.Label = img.Label[..^3];        // 안쪽에 보일 것이 없을 때 (기어를 껐을 때)
         }
@@ -193,7 +197,7 @@ public sealed class LedPanel
         if (dimSame)
             for (int y = 1; y < LedImage.Size - 1; y++)
                 for (int x = 1; x < LedImage.Size - 1; x++)
-                    if (img.At(x, y) == c) img.Set(x, y, ((byte)(c.R * 0.35), (byte)(c.G * 0.35), (byte)(c.B * 0.35)));
+                    if (img.At(x, y) == c) img.Set(x, y, Scale(c, 0.35));
         img.Border(c);
     }
 
@@ -438,7 +442,7 @@ public sealed class LedPanel
         img.Draw(["####..", "#..#.#", "#..#.#", "####.#", "####.#", "######"], 1, 1, Amber);
     }
 
-    private static void DrawGear(LedImage img, AccTelemetry t)
+    private static void DrawGear(LedImage img, AccTelemetry t, GearStyle style, (byte R, byte G, byte B)? frame)
     {
         char c = t.Gear switch { 0 => 'R', 1 => 'N', int g => (char)('0' + Math.Clamp(g - 1, 1, 9)) };
         double k = t.MaxRpm > 0 && t.Gear >= 2 ? (double)t.Rpm / t.MaxRpm : 0;
@@ -450,9 +454,27 @@ public sealed class LedPanel
             img.Label = $"기어 {c} · 변속";
             return;
         }
-        img.Draw(Letter(c), 1, 1, k >= ShiftSoon ? Red : k >= ShiftFrom ? Yellow : White);
+        var rows = Letter(c);
+        (byte R, byte G, byte B) color = k >= ShiftSoon ? Red : k >= ShiftFrom ? Yellow : White;
         img.Label = $"기어 {c}";
+        for (int y = 0; y < rows.Length; y++)
+        {
+            var row = color;
+            // 테두리와 같은 색이면 그라데이션을 넣지 않는다: 단색이어야 Frame이 통째로 어둡게 해서 테두리와 갈린다
+            if (style == GearStyle.Fade && frame != color) row = Scale(color, 1 - 0.72 * y / (rows.Length - 1));
+            else if (style == GearStyle.Fill && t.Gear >= 2)
+            {
+                int up = rows.Length - 1 - y;                     // 아래에서 몇 번째 줄
+                bool lit = up < (k - FillFrom) / (ShiftNow - FillFrom) * rows.Length;
+                row = lit ? up < 3 ? Green : up < 5 ? Yellow : Red : Scale(White, 0.22);
+            }
+            img.Draw([rows[y]], 1, 1 + y, row);
+        }
     }
+
+    private const double FillFrom = 0.5;                          // 차오르기를 시작하는 회전수 (최대 대비)
+
+    private static (byte, byte, byte) Scale((byte R, byte G, byte B) c, double k) => ((byte)(c.R * k), (byte)(c.G * k), (byte)(c.B * k));
 
     /// <summary>쉬는 동안의 시계: 시(흰색)와 분(청록)을 번갈아. 아래 점이 초를 따라 움직인다.</summary>
     private static void DrawClock(LedImage img, DateTime at, double now)

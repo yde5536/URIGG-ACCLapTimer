@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Threading;
 using AccLapTimer.Core;
 using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
 
 namespace AccLapTimer.App;
 
@@ -20,6 +21,8 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private TimingWidget? _widget;
     private OverlayWindow? _rel, _std;
+    private DevicesWindow? _devices;
+    private CoreWebView2Environment? _env;
     private bool _closing;
 
     public MainWindow()
@@ -37,7 +40,7 @@ public partial class MainWindow : Window
         _timer.Tick += (_, _) => Tick();
         _timer.Start();
         StateChanged += (_, _) => OnWindowStateChanged();
-        Closing += (_, _) => { _closing = true; SaveSize(); _widget?.Close(); _rel?.Close(); _std?.Close(); };
+        Closing += (_, _) => { _closing = true; SaveSize(); _devices?.Close(); _widget?.Close(); _rel?.Close(); _std?.Close(); };
 
         Tick();
         if (s.ShowWidget) SetWidget(true);
@@ -56,26 +59,56 @@ public partial class MainWindow : Window
             string data = Environment.GetEnvironmentVariable("ACC_LAPTIMER_DATA") is { } test
                 ? Path.Combine(test, "WebView2")      // 시험용 실행은 시험 폴더에
                 : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AccLapTimer", "WebView2");
-            var env = await CoreWebView2Environment.CreateAsync(null, data);
-            await View.EnsureCoreWebView2Async(env);
-            var core = View.CoreWebView2;
-            core.Settings.IsStatusBarEnabled = false;
-            core.Settings.AreDefaultContextMenusEnabled = Debugger.IsAttached;
-            core.Settings.AreDevToolsEnabled = Debugger.IsAttached;
-            // 새 창으로 여는 링크와 앱 화면 밖 주소는 기본 브라우저로
-            core.NewWindowRequested += (_, e) => { e.Handled = true; OpenExternal(e.Uri); };
-            core.NavigationStarting += (_, e) =>
-            {
-                if (!e.Uri.StartsWith(Origin + "app/")) { e.Cancel = true; OpenExternal(e.Uri); }
-            };
+            _env = await CoreWebView2Environment.CreateAsync(null, data);
+            await SetupView(View, _env, Origin);
             View.Source = new Uri($"{Origin}app/?k={_svc.Web.Key}&pc=1");
         }
-        catch (Exception ex) when (ex is WebView2RuntimeNotFoundException or COMException or FileNotFoundException or DllNotFoundException)
+        catch (Exception ex) when (IsNoRuntime(ex))
         {
             View.Visibility = Visibility.Collapsed;
             NoRuntime.Visibility = Visibility.Visible;
             NoRuntimeDetail.Text = ex.Message;
         }
+    }
+
+    private static bool IsNoRuntime(Exception ex) => ex is WebView2RuntimeNotFoundException or COMException or FileNotFoundException or DllNotFoundException;
+
+    /// <summary>앱 화면을 띄울 준비 (메인 창과 화면·장치 창이 같이 쓴다).</summary>
+    internal static async Task SetupView(WebView2 view, CoreWebView2Environment env, string origin)
+    {
+        await view.EnsureCoreWebView2Async(env);
+        var core = view.CoreWebView2;
+        core.Settings.IsStatusBarEnabled = false;
+        core.Settings.AreDefaultContextMenusEnabled = Debugger.IsAttached;
+        core.Settings.AreDevToolsEnabled = Debugger.IsAttached;
+        // 새 창으로 여는 링크와 앱 화면 밖 주소는 기본 브라우저로
+        core.NewWindowRequested += (_, e) => { e.Handled = true; OpenExternal(e.Uri); };
+        core.NavigationStarting += (_, e) =>
+        {
+            if (!e.Uri.StartsWith(origin + "app/")) { e.Cancel = true; OpenExternal(e.Uri); }
+        };
+    }
+
+    /// <summary>화면·장치 창을 연다. 이미 열려 있으면 앞으로 가져온다.</summary>
+    public void OpenDevices()
+    {
+        if (_env == null) return;                         // 이 창 화면에서만 부르므로 이미 만들어져 있다
+        if (_devices == null)
+        {
+            _devices = new DevicesWindow(_svc.Settings, _env, Origin, $"{Origin}app/?k={_svc.Web.Key}&pc=1&win=devices") { Topmost = Topmost };
+            _devices.Closed += (_, _) => { _devices = null; TrySave(); };
+            _devices.Show();
+        }
+        if (_devices.WindowState == WindowState.Minimized) _devices.WindowState = WindowState.Normal;
+        _devices.Activate();
+    }
+
+    public void SetTopmost(bool on) { Topmost = on; if (_devices != null) _devices.Topmost = on; }
+
+    /// <summary>접속 키가 바뀌면 이 창도 새 키로 다시 연다 (바꾼 창은 답으로 새 키를 받아 스스로 다시 연다).</summary>
+    public async void KeyChanged()
+    {
+        try { if (View.CoreWebView2 is { } core) await core.ExecuteScriptAsync($"rekey('{_svc.Web.Key}')"); } catch (Exception) { }
     }
 
     private static void OpenExternal(string url)

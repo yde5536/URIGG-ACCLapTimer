@@ -1,0 +1,44 @@
+﻿<Window x:Class="AccLapTimer.App.DevicesWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        Title="화면·장치" Width="1060" Height="800" MinWidth="460" MinHeight="480"
+        Background="{StaticResource Bg}" Foreground="{StaticResource Ink}" FontFamily="{StaticResource Sans}"
+        Icon="Assets/logo.png" WindowStartupLocation="CenterScreen"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+    <!-- 앱 전용 제목 줄을 쓰려고 Windows 기본 제목 줄을 없앤다 (창 크기 조절·끌기·스냅은 그대로) -->
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="40" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
+    </WindowChrome.WindowChrome>
+
+    <Grid x:Name="Root">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="40"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- URIGG 제목 줄 -->
+        <Border Background="{StaticResource TitleBarBg}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
+            <DockPanel>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <Image Source="Assets/logo.png" Width="26" Height="26" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <TextBlock Text="화면·장치" FontSize="14" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" WindowChrome.IsHitTestVisibleInChrome="True">
+                    <Button Style="{StaticResource BarBtn}" Click="Minimize_Click" ToolTip="최소화" AutomationProperties.Name="최소화">
+                        <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE921;" FontSize="10"/>
+                    </Button>
+                    <Button Style="{StaticResource BarBtn}" Click="Maximize_Click" ToolTip="최대화" AutomationProperties.Name="최대화">
+                        <TextBlock x:Name="MaxIcon" FontFamily="Segoe MDL2 Assets" Text="&#xE922;" FontSize="10"/>
+                    </Button>
+                    <Button Style="{StaticResource CloseBtn}" Click="Close_Click" ToolTip="닫기" AutomationProperties.Name="닫기">
+                        <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8BB;" FontSize="10"/>
+                    </Button>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- 앱 화면의 화면·장치 탭만 띄운다 -->
+        <wv2:WebView2 x:Name="View" Grid.Row="1" DefaultBackgroundColor="#0F1113"/>
+    </Grid>
+</Window>

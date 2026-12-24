@@ -35,7 +35,7 @@ public sealed class WebServer : IDisposable
     private CancellationTokenSource? _localCts, _lanCts;
     private readonly CancellationTokenSource _life = new();
     private volatile string _dash = "{\"state\":\"wait\"}", _live = "{}", _track = "null";
-    private int _dashClients, _liveClients, _ledClients, _version;
+    private int _dashClients, _liveClients, _ledClients, _remoteClients, _version;
     private volatile string _led = "{}";
 
     /// <param name="files">경로("/" 포함) → (Content-Type, 내용)</param>
@@ -69,7 +69,8 @@ public sealed class WebServer : IDisposable
     public bool LanRunning => _lan != null;
     public int LanPort { get; private set; }
     public int DashClients => _dashClients;
-    public int LiveClients => _liveClients;
+    /// <summary>다른 기기에서 열어 둔 화면 수 (대시보드와 앱 화면). 이 PC의 창은 세지 않는다.</summary>
+    public int RemoteClients => _remoteClients;
     public int LedClients => _ledClients;
 
     /// <summary>기록이 바뀌었을 때: 열린 앱 화면들이 다시 읽게 알린다.</summary>
@@ -196,13 +197,13 @@ public sealed class WebServer : IDisposable
                 || (path.StartsWith("/app/") && (path.EndsWith(".js") || path.EndsWith(".css")));
             if (!keyOk && !open)
             {
-                await Respond(stream, WebResponse.Text(403, "접속 키가 맞지 않습니다. URIGG 랩노트 설정의 주소나 QR 코드로 접속하세요."), token);
+                await Respond(stream, WebResponse.Text(403, "접속 키가 맞지 않습니다. URIGG 랩노트의 화면·장치 창에 있는 주소나 QR 코드로 접속하세요."), token);
                 return;
             }
 
-            if (path == "/events" && req.Method == "GET") { await Stream(stream, Channel.Dash, token); return; }
-            if (path == "/api/live" && req.Method == "GET") { await Stream(stream, Channel.Live, token); return; }
-            if (path == "/api/led" && req.Method == "GET") { await Stream(stream, Channel.Led, token); return; }
+            if (path == "/events" && req.Method == "GET") { await Stream(stream, Channel.Dash, remote, token); return; }
+            if (path == "/api/live" && req.Method == "GET") { await Stream(stream, Channel.Live, remote, token); return; }
+            if (path == "/api/led" && req.Method == "GET") { await Stream(stream, Channel.Led, remote, token); return; }
             if (path.StartsWith("/api/"))
             {
                 if (req.Method != "GET" && req.Remote)
@@ -291,15 +292,17 @@ public sealed class WebServer : IDisposable
     /// Server-Sent Events: 값이 바뀔 때마다 "data:"로 보낸다.
     /// 대시보드는 트랙 지도가 바뀌면 "event: track", 앱 화면은 기록이 바뀌면 "event: changed".
     /// </summary>
-    private async Task Stream(NetworkStream s, Channel ch, CancellationToken token)
+    private async Task Stream(NetworkStream s, Channel ch, bool remote, CancellationToken token)
     {
+        bool device = remote && ch != Channel.Led;       // LED 미리보기는 앱 화면과 함께 열린다
         Count(ch, 1);
+        if (device) Interlocked.Increment(ref _remoteClients);
         try
         {
             await StreamBody(s, ch switch { Channel.Dash => () => _dash, Channel.Live => () => _live, _ => () => _led },
                 ch, ch == Channel.Live ? LiveFrameMs / 2 : DashFrameMs / 2, token);
         }
-        finally { Count(ch, -1); }
+        finally { Count(ch, -1); if (device) Interlocked.Decrement(ref _remoteClients); }
     }
 
     private enum Channel { Dash, Live, Led }

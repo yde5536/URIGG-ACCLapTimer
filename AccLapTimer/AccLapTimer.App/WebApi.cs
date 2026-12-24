@@ -93,7 +93,7 @@ public sealed class WebApi(AppServices svc, MainWindow win)
                          "더 안전한 방법: Windows 설정 → 네트워크 및 인터넷 → 모바일 핫스팟을 켜고 휴대폰을 그 와이파이에 연결한 뒤 이 화면을 다시 여세요 (주소가 192.168.137.1로 바뀝니다).");
             if (ips.Count > 1) more.Add("접속이 안 되면 다른 주소: " + string.Join(", ", ips.Skip(1).Select(h => Url(h, "/"))));
             string dash = Url(host, "/"), app = Url(host, "/app/");
-            lan = new { dash, app, qrDash = Qr(dash), qrApp = Qr(app), more, clients = web.DashClients + Math.Max(0, web.LiveClients - 1) };
+            lan = new { dash, app, qrDash = Qr(dash), qrApp = Qr(app), more, clients = web.RemoteClients };
         }
 
         return DashJson.S(new
@@ -101,7 +101,7 @@ public sealed class WebApi(AppServices svc, MainWindow win)
             remote, version = Updater.Current.ToString(), dbPath = s.DbPath, saveTraces = s.SaveTraces, alwaysOnTop = s.AlwaysOnTop,
             pbSound = s.PbSound, purpleSound = s.PurpleSound, autoUpdate = s.AutoUpdate, widget = s.ShowWidget, autoStart,
             update = new { status = u.Status, available = u.Available?.Version.ToString(), busy = u.Busy },
-            ledEnabled = s.LedEnabled, ledClock = s.LedClock, ledBrightness = s.LedBrightness, ledRotate = s.LedRotate, ledZigzag = s.LedZigzag, ledIdleDemo = s.LedIdleDemo,
+            ledEnabled = s.LedEnabled, ledClock = s.LedClock, ledBrightness = s.LedBrightness, ledRotate = s.LedRotate, ledZigzag = s.LedZigzag, ledIdleDemo = s.LedIdleDemo, ledGear = (int)s.LedGear,
             ledOff = s.LedOff, ledArt = s.LedArt.Keys,
             overlayRel = s.OverlayRel, overlayStd = s.OverlayStd, overlayCars = s.OverlayCars, overlaySize = s.OverlaySize, overlayClear = s.OverlayClear,
             overlayLap = s.OverlayLap, overlayTrend = s.OverlayTrend, overlayDemo = svc.OverlayDemoOn, overlayStatus = svc.Broadcast.Status,
@@ -140,7 +140,7 @@ public sealed class WebApi(AppServices svc, MainWindow win)
         switch (name)
         {
             case "saveTraces": s.SaveTraces = v.GetBoolean(); svc.Recorder.SaveTraces = s.SaveTraces; break;
-            case "alwaysOnTop": s.AlwaysOnTop = v.GetBoolean(); win.Topmost = s.AlwaysOnTop; break;
+            case "alwaysOnTop": s.AlwaysOnTop = v.GetBoolean(); win.SetTopmost(s.AlwaysOnTop); break;
             case "pbSound": s.PbSound = v.GetBoolean(); break;
             case "purpleSound": s.PurpleSound = v.GetBoolean(); break;
             case "autoUpdate": s.AutoUpdate = v.GetBoolean(); break;
@@ -148,6 +148,7 @@ public sealed class WebApi(AppServices svc, MainWindow win)
             case "ledClock": s.LedClock = v.GetBoolean(); break;
             case "ledIdleDemo": s.LedIdleDemo = v.GetBoolean(); break;
             case "ledZigzag": s.LedZigzag = v.GetBoolean(); break;
+            case "ledGear": s.LedGear = (GearStyle)Math.Clamp(v.GetInt32(), 0, 2); svc.Led.Reload(); break;
             case "ledRotate": s.LedRotate = v.GetInt32() & 3; break;
             case "ledBrightness": s.LedBrightness = Math.Clamp(v.GetInt32(), 5, 100); break;
             case "overlayRel": s.OverlayRel = v.GetBoolean(); if (s.OverlayRel) svc.OverlayDemo(true); break;
@@ -217,7 +218,8 @@ public sealed class WebApi(AppServices svc, MainWindow win)
             case "update": return await Update();
             case "changeDb": return ChangeDb();
             case "openFolder": OpenFolder(); return null;
-            case "newKey": svc.NewKey(); svc.Web.NotifyChanged(); return null;
+            case "newKey": svc.NewKey(); win.KeyChanged(); return null;
+            case "openDevices": win.OpenDevices(); return null;
             case "openDash":
                 // 이 PC 안 주소로 연다 (다른 기기 접속을 꺼 두어도 볼 수 있다)
                 Open($"http://127.0.0.1:{svc.Web.LocalPort}/?k={svc.Web.Key}");

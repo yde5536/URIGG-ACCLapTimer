@@ -117,6 +117,37 @@ public class LedTests
     }
 
     [Fact]
+    public void GearStyles()
+    {
+        LedImage Draw(string demo, int rpm, GearStyle style)
+        {
+            var i = LedDemo.Input(demo, 4, At);
+            i = i with { Tele = i.Tele! with { Rpm = rpm }, Opt = LedOptions.Default with { Gear = style } };
+            var p = new LedPanel(); p.Next(i, 0);
+            return p.Next(i, 4);
+        }
+        // 5 = 맨 윗줄과 맨 아랫줄의 가운데가 모두 켜지는 숫자. 최대 8000rpm
+        var solid = Draw("blue", 5000, GearStyle.Solid);
+        Assert.Equal(solid.At(3, 1), solid.At(3, 6));
+        var fade = Draw("blue", 5000, GearStyle.Fade);
+        Assert.Equal(((byte)255, (byte)255, (byte)255), fade.At(3, 1));
+        Assert.InRange(fade.At(3, 6).R, 60, 80);
+        for (int y = 2; y <= 6; y++)      // 아래로 갈수록 어두워지고, 켜진 칸은 빠지지 않는다
+            Assert.True(Row(fade, y) < Row(fade, y - 1) && Row(fade, y) > 0);
+        // 회전수만큼 차오르기: 낮으면 흐린 흰색, 높으면 아래부터 색
+        Assert.Equal(((byte)56, (byte)56, (byte)56), Draw("blue", 3000, GearStyle.Fill).At(3, 6));
+        var high = Draw("blue", 7600, GearStyle.Fill);
+        Assert.Equal(((byte)0, (byte)255, (byte)40), high.At(3, 6));
+        Assert.Equal(((byte)255, (byte)0, (byte)0), high.At(3, 1));
+        // 테두리와 같은 색일 때는 그라데이션 없이 통째로 어둡게
+        var white = Draw("white", 5000, GearStyle.Fade);
+        Assert.Equal(white.At(3, 1), white.At(3, 6));
+        Assert.Equal((byte)89, white.At(3, 1).R);
+
+        static int Row(LedImage img, int y) => Enumerable.Range(1, 6).Max(x => (int)img.At(x, y).R);
+    }
+
+    [Fact]
     public void ModulesCanBeTurnedOff()
     {
         (string Demo, string Module, string Label)[] all = [("left", "spotter", "차"), ("shift", "gear", "기어"), ("sector", "sector", "섹터"), ("invalid", "invalid", "무효"),

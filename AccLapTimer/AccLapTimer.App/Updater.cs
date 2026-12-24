@@ -3,7 +3,7 @@ using System.IO;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.Json;
-using System.Text.RegularExpressions;
+using AccLapTimer.Core;
 
 namespace AccLapTimer.App;
 
@@ -18,7 +18,6 @@ public sealed record UpdateInfo(Version Version, string AssetName, string AssetU
 public sealed class Updater
 {
     private const string LatestApi = "https://api.github.com/repos/yde5536/URIGG-ACCLapTimer/releases/latest";
-    private static readonly Regex AssetPattern = new(@"^AccLapTimer_[\d.]+_x64-setup\.exe$");
     // 순서 주의: 정적 필드는 위에서부터 초기화된다. Http가 Current를 쓰므로 Current가 먼저 와야 한다.
     public static Version Current { get; } = Normalize(typeof(Updater).Assembly.GetName().Version ?? new Version(0, 0, 0));
     private static readonly HttpClient Http = CreateClient();
@@ -73,7 +72,7 @@ public sealed class Updater
             foreach (var a in root.GetProperty("assets").EnumerateArray())
             {
                 var name = a.GetProperty("name").GetString() ?? "";
-                if (!AssetPattern.IsMatch(name)) continue;
+                if (UpdateFiles.VersionOf(name) == null) continue;
                 string? sha = a.TryGetProperty("digest", out var d) && d.GetString() is string ds && ds.StartsWith("sha256:")
                     ? ds["sha256:".Length..] : null;
                 Available = new UpdateInfo(latest, name, a.GetProperty("browser_download_url").GetString()!, sha, a.GetProperty("size").GetInt64());
@@ -90,6 +89,20 @@ public sealed class Updater
         }
     }
 
+    private static string DownloadDir => Path.Combine(Path.GetTempPath(), "AccLapTimer-update");
+
+    /// <summary>이미 설치한 버전의 설치 파일을 지운다 (하나에 60MB가 넘어 쌓이면 몇 GB가 된다). 못 지운 것은 다음에 켤 때 다시 한다.</summary>
+    public static void DeleteOldInstallers()
+    {
+        try
+        {
+            if (!Directory.Exists(DownloadDir)) return;
+            foreach (var path in UpdateFiles.Old(Directory.GetFiles(DownloadDir), Current))
+                try { File.Delete(path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
     /// <summary>설치 파일을 받아 검증한 뒤 경로를 돌려준다.</summary>
     public async Task<string?> DownloadAsync(CancellationToken ct = default)
     {
@@ -97,7 +110,7 @@ public sealed class Updater
         Set("새 버전 받는 중… 0%", true);
         try
         {
-            var dir = Path.Combine(Path.GetTempPath(), "AccLapTimer-update");
+            var dir = DownloadDir;
             Directory.CreateDirectory(dir);
             var path = Path.Combine(dir, u.AssetName);
             using (var res = await Http.GetAsync(u.AssetUrl, HttpCompletionOption.ResponseHeadersRead, ct))

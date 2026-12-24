@@ -27,10 +27,11 @@ public sealed class AppSettings
     public bool LedZigzag { get; set; }
     public bool LedIdleDemo { get; set; }             // 쉬는 동안 시연을 되풀이
     public List<string> LedOff { get; set; } = [];    // 끈 알림 (LedOptions.Modules)
+    public GearStyle LedGear { get; set; } = GearStyle.Fade;
     public Dictionary<string, LedArt> LedArt { get; set; } = [];   // 직접 그린 그림
 
     /// <summary>LED 스레드가 읽는 사본. 설정이 바뀔 때마다 새로 만든다.</summary>
-    public LedOptions LedOptions() => new(LedOff.ToHashSet(), LedArt.Where(a => a.Value?.Ok == true).ToDictionary(a => a.Key, a => a.Value));
+    public LedOptions LedOptions() => new(LedOff.ToHashSet(), LedArt.Where(a => a.Value?.Ok == true).ToDictionary(a => a.Key, a => a.Value), LedGear);
     public bool OverlayRel { get; set; }              // 간격표 (앞뒤 차)
     public bool OverlayStd { get; set; }              // 순위표
     public int OverlayCars { get; set; } = 3;         // 앞뒤로 보일 차 수
@@ -43,6 +44,7 @@ public sealed class AppSettings
     public double? WidgetTop { get; set; }
     public double? WindowWidth { get; set; }
     public double? WindowHeight { get; set; }
+    public double[]? DevicesWindow { get; set; }      // 화면·장치 창 [왼쪽, 위, 너비, 높이]
 
     // 시험용: 이 환경 변수가 있으면 설정과 기록을 모두 그 폴더에 둔다 (실제 기록을 건드리지 않고 시험하려고).
     private static readonly string? TestDir = Environment.GetEnvironmentVariable("ACC_LAPTIMER_DATA");
@@ -273,6 +275,7 @@ public sealed class AppServices : IDisposable
     {
         if (!IsInstalled) return;
         await Task.Delay(TimeSpan.FromSeconds(5));     // 켜는 동안은 화면을 먼저 띄운다
+        if (Environment.GetEnvironmentVariable("ACC_LAPTIMER_DATA") == null) await Task.Run(Updater.DeleteOldInstallers);
         while (true)
         {
             if (Settings.AutoUpdate && await Updater.CheckAsync() != null && await Updater.DownloadAsync() is string path)

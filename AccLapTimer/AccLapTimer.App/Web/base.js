@@ -9,6 +9,7 @@ let KEY = Q.get('k') || '';
 if (KEY) localStorage.setItem('appKey', KEY);
 else if (localStorage.getItem('appKey')) { KEY = localStorage.getItem('appKey'); }
 const PC = Q.get('pc') === '1';
+const WIN = PC && Q.get('win') === 'devices';     // PC에서 따로 뜬 화면·장치 창
 const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const STANDALONE = navigator.standalone === true || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
 
@@ -53,6 +54,13 @@ async function post(path, body) {
 }
 const set = (name, value) => post('set', { name, value });
 const act = (action, more = {}) => post('do', { action, ...more });
+
+/** 접속 키가 바뀌었을 때: 옛 키로는 아무것도 못 불러오므로 새 키로 이 화면을 다시 연다. */
+function rekey(key) {
+  const q = new URLSearchParams(location.search);
+  q.set('k', key); if (current) q.set('tab', current);
+  localStorage.setItem('appKey', key); location.replace(`${location.pathname}?${q}`);
+}
 
 let toastTimer;
 function toast(text) {
@@ -163,11 +171,12 @@ function show(name) {
     else if (b.offsetLeft + b.offsetWidth > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = b.offsetLeft + b.offsetWidth - nav.clientWidth;
   });
   $('#gearBtn').classList.toggle('on', name === 'settings');
+  $('#devBtn').classList.toggle('on', name === 'devices');
   for (const t of Object.values(tabs)) t.el.hidden = true;
   const t = tabs[name];
   t.el.hidden = false;
   current = name;
-  localStorage.setItem('appTab', name);
+  if (!WIN) localStorage.setItem('appTab', name);
   main.scrollTop = 0;
   if (!t.loaded || t.stale) { t.loaded = true; t.stale = false; t.load(); }
   t.shown?.();

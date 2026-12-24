@@ -10,7 +10,6 @@ function setStatus() {
   })[live.state] || ['ACC 대기 중', '#8A9099', '#1B1F24', '#333941'];
   const p = $('#status');
   $('span', p).textContent = t; $('i', p).style.background = dot; p.style.background = bg; p.style.borderColor = border; p.title = t;
-  $('#widgetBtn').classList.toggle('on', !!live.widget);
 }
 let lastState = null;
 // 주행을 시작하면 (서킷·차량이 바뀌면) 모든 탭의 서킷·차량 선택을 그쪽으로
@@ -25,9 +24,9 @@ function followLive() {
 function onLive() {
   followLive();
   if (live.state !== lastState) { lastState = live.state; setStatus(); }
-  $('#widgetBtn').classList.toggle('on', !!live.widget);
   if (current === 'drive') tabs.drive.tick();
   if (current === 'settings') tabs.settings.tick();
+  if (current === 'devices') tabs.devices.tick();
 }
 function connect() {
   const es = new EventSource(`/api/live?k=${encodeURIComponent(KEY)}`);
@@ -80,15 +79,15 @@ $('#gearBtn').onclick = () => show('settings');
 const topBtn = $('#topBtn');
 main.addEventListener('scroll', () => topBtn.classList.toggle('on', main.scrollTop > main.clientHeight * 0.5), { passive: true });
 topBtn.onclick = () => main.scrollTo({ top: 0, behavior: 'smooth' });
-const wb = $('#widgetBtn');
-wb.hidden = !PC;
-wb.onclick = async () => { await set('widget', !live.widget); };
-if (!KEY) main.innerHTML = '<div class="page"><div class="panel">접속 키가 없습니다. PC의 URIGG 랩노트 설정에 있는 주소나 QR 코드로 접속하세요.</div></div>';
+// 화면·장치: PC에서는 따로 뜨는 창으로, 다른 기기에서는 이 화면 안에
+$('#devBtn').onclick = () => PC ? act('openDevices') : show('devices');
+if (!KEY) main.innerHTML = '<div class="page"><div class="panel">접속 키가 없습니다. PC의 URIGG 랩노트 화면·장치 창에 있는 주소나 QR 코드로 접속하세요.</div></div>';
 else {
   setStatus();
   connect();
-  const names = ['drive', 'analysis', 'records', 'compare', 'wiki', 'notes', 'settings'];
+  const names = ['drive', 'analysis', 'records', 'compare', 'wiki', 'notes', 'settings', 'devices'];
   const first = Q.get('tab') || (!PC && localStorage.getItem('appTab'));
-  show(names.includes(first) ? first : 'drive');
+  if (WIN) { document.body.classList.add('win'); document.title = '화면·장치'; }
+  show(WIN ? 'devices' : names.includes(first) ? first : 'drive');
   setupFullscreen();
 }
