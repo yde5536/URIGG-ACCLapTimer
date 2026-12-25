@@ -60,7 +60,14 @@ Source: "{#PublishDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
+; 이미 있으면 그대로 둔다: 지우고 새로 만들면 Windows가 새 아이콘으로 보고 바탕화면 왼쪽 위로 옮긴다
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon; Check: NoDesktopIcon
+
+[Code]
+function NoDesktopIcon: Boolean;
+begin
+  Result := not FileExists(ExpandConstant('{autodesktop}\{#AppName}.lnk'));
+end;
 
 [Registry]
 ; 앱 설정에서 켠 "Windows 시작 시 자동 실행"을 제거할 때 함께 지운다 (값을 새로 만들지는 않는다)
