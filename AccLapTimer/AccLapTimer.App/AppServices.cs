@@ -20,6 +20,7 @@ public sealed class AppSettings
     public int DashPort { get; set; } = DashDefaultPort;
     public string DashKey { get; set; } = "";
     public const int DashDefaultPort = 8730;
+    public int FuelSpare { get; set; } = 1;           // 레이스 연료 계산에 더할 여유 랩
     public DashLayout? DashLayout { get; set; }       // 대시보드 화면 구성 (없으면 처음 구성)
     public bool LedEnabled { get; set; }
     public int LedBrightness { get; set; } = 30;      // %
@@ -152,7 +153,7 @@ public sealed class AppServices : IDisposable
         Store = new LapStore(path);
         Purple = new PurpleWatcher(Store);
         Timing = new TimingBoard(Store);
-        Recorder = new Recorder(Store) { SaveTraces = Settings.SaveTraces };
+        Recorder = new Recorder(Store) { SaveTraces = Settings.SaveTraces, FuelSpare = Settings.FuelSpare };
         Recorder.LapSaved += e => _ui.BeginInvoke(() =>
         {
             bool pbChime = e.IsPersonalBest && Settings.PbSound;

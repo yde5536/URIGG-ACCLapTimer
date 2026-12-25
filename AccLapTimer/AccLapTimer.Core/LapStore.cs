@@ -308,6 +308,25 @@ public sealed class LapStore
         return map;
     }
 
+    /// <summary>연료 계산의 바탕: 최근 10랩의 랩당 연료와 랩타임의 가운데 값 (피트 랩은 빼고, 없으면 null).</summary>
+    public (float? PerLap, int? LapMs) FuelBase(string track, string car)
+    {
+        List<float> Q(string sql)
+        {
+            var list = new List<float>();
+            using var c = Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = sql;
+            cmd.Parameters.AddWithValue("$t", track); cmd.Parameters.AddWithValue("$c", car); cmd.Parameters.AddWithValue("$min", FuelPlan.MinPerLap);
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) list.Add(r.GetFloat(0));
+            return list;
+        }
+        var used = Q("SELECT k.fuel_used FROM laps l JOIN lap_conditions k ON k.lap_id=l.id WHERE l.track=$t AND l.car_model=$c AND l.is_pit_lap=0 AND k.fuel_used>=$min ORDER BY l.id DESC LIMIT 10");
+        var ms = Q("SELECT lap_time_ms FROM laps WHERE track=$t AND car_model=$c AND is_pit_lap=0 AND is_valid=1 AND $min>0 ORDER BY id DESC LIMIT 10");
+        return (used.Count > 0 ? FuelMeter.Median(used) : null, ms.Count > 0 ? (int)FuelMeter.Median(ms) : null);
+    }
+
     /// <summary>완주하지 않고 다시 시작한 랩 하나를 남긴다 (랩 시간 없음).</summary>
     public long InsertAbort(AbortedLap a, long sessionId, bool saveTrace = true)
     {

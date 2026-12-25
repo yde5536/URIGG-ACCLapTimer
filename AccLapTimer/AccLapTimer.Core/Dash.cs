@@ -148,6 +148,7 @@ public static class DashFrame
             brake = t.BrakeTemp.Select(v => (int)Math.Round(v)),
             tc = t.Tc, tcCut = t.TcCut, abs = t.Abs, bb = t.BrakeBias, map = t.EngineMap, limiter = t.PitLimiter,
             fuel = Math.Round(t.Fuel, 1), fuelLap = Math.Round(t.FuelPerLap, 2), fuelLaps = Math.Round(t.FuelLaps, 1),
+            rf = s.Fuel is { } rf ? new { laps = Math.Round(rf.Laps, 1), need = Math.Round(rf.Need, 1), end = Math.Round(rf.End, 1), add = rf.Add, low = rf.End < 0 ? 2 : rf.Add > 0 ? 1 : 0 } : null,
             air = (int)Math.Round(t.AirTemp), road = (int)Math.Round(t.RoadTemp),
             grip = AccLayout.GripName(t.Grip), rain = Math.Round(t.Rain, 2), flag = AccLayout.FlagName(t.Flag),
             car,

@@ -10,7 +10,7 @@ public sealed record LiveState(
     GameState State, string Track = "", string Car = "", string Session = "", string Tyre = "",
     int LapNumber = 0, int CurrentMs = 0, int SectorIndex = 0, int[]? Splits = null, bool LapValid = true,
     float? DeltaMs = null, int?[]? PbSectors = null, long? SessionId = null, float Position = 0,
-    int RacePosition = 0, string Driver = "", bool PitLap = false);
+    int RacePosition = 0, string Driver = "", bool PitLap = false, FuelPlan? Fuel = null);
 
 /// <summary>랩 하나가 저장됐을 때 화면에 알려 주는 내용.</summary>
 public sealed record LapSaved(LapRecord Record, long LapId, long SessionId, int? PrevBestMs, bool IsPersonalBest);
@@ -29,6 +29,9 @@ public sealed class Recorder : IDisposable
     private readonly AccSharedMemory _shm = new();
     private readonly LapTracker _tracker = new();
     private readonly ConditionMeter _meter = new();
+    private readonly FuelMeter _fuel = new();
+    private (string, string, int)? _fuelKey;
+    private (float? PerLap, int? LapMs) _fuelPast;
     private readonly Dictionary<int, long> _sessionIds = [];   // 추적기의 세션 번호 → DB 세션 id
     private readonly CancellationTokenSource _cts = new();
     private Thread? _thread;
@@ -53,6 +56,9 @@ public sealed class Recorder : IDisposable
 
     /// <summary>주행 기록(도미넌스용)을 모으고 저장할지.</summary>
     public bool SaveTraces { get => _tracker.CollectTrace; set => _tracker.CollectTrace = value; }
+
+    /// <summary>레이스 연료 계산에 더할 여유 랩.</summary>
+    public int FuelSpare { get; set; } = 1;
 
     /// <summary>완주하지 않고 다시 시작한 랩이 남겨질 때 (기록 스레드에서 호출된다).</summary>
     public event Action<AbortedLap>? LapAborted;
@@ -198,7 +204,18 @@ public sealed class Recorder : IDisposable
             s.Track, s.Car, AccLayout.SessionName(s.Session), s.Tyre,
             s.CompletedLaps + 1, s.CurrentTimeMs, s.SectorIndex, [.. _tracker.CurrentSplits], _tracker.CurrentLapValid,
             delta, _pb?.Sectors, sid == 0 ? null : sid, s.Position,
-            s.RacePosition, s.Surname.Length > 0 ? s.Surname : s.Player, pit);
+            s.RacePosition, s.Surname.Length > 0 ? s.Surname : s.Player, pit, Fuel(s));
+    }
+
+    /// <summary>레이스에서만: 완주까지 필요한 연료.</summary>
+    private FuelPlan? Fuel(AccSnapshot s)
+    {
+        if (AccLayout.SessionName(s.Session) != "RACE" || s.Tele is not { } t) return null;
+        if (s.CompletedLaps == 0 && !(t.SessionLeftMs > 0)) return null;      // 시작 전: 남은 시간이 아직 없다
+        int gen = _tracker.SessionGeneration;
+        if (_fuelKey != (s.Track, s.Car, gen)) { _fuelPast = _store.FuelBase(s.Track, s.Car); _fuelKey = (s.Track, s.Car, gen); }
+        return FuelPlan.Build(t.Fuel, _fuel.PerLap(gen, t.FuelPerLap, _fuelPast.PerLap), _fuel.LapMs(gen, _fuelPast.LapMs, t.EstimatedMs),
+            Math.Max(0, t.SessionLeftMs), s.Position, FuelSpare);
     }
 
     private void LoadPb(string track, string car)
@@ -224,7 +241,12 @@ public sealed class Recorder : IDisposable
     {
         // 포기한 랩은 완주한 랩보다 먼저 일어난 일이라 먼저 남긴다
         foreach (var a in _tracker.TakeAborted()) _unsavedAborts.Enqueue(a);
-        foreach (var r in records) _unsavedLaps.Enqueue((r, _meter.For(r.LapNumber)));
+        foreach (var r in records)
+        {
+            var cond = _meter.For(r.LapNumber);
+            _fuel.Add(r, cond);
+            _unsavedLaps.Enqueue((r, cond));
+        }
         while (_unsavedAborts.TryPeek(out var a))
         {
             long asid = SessionFor(a.SessionGeneration, a.RecordedAt.AddMilliseconds(-a.ReachedMs), a.Track, a.Car, a.Session);

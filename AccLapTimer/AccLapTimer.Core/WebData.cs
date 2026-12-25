@@ -39,7 +39,15 @@ public static class WebData
         track = s.Track, trackName = Format.Track(s.Track), car = s.Car, session = Format.Session(s.Session), tyre = Format.Tyre(s.Tyre),
         lap = s.LapNumber, cur = s.CurrentMs, valid = s.LapValid, delta = s.DeltaMs is float d ? (int?)Math.Round(d) : null,
         splits = s.Splits ?? [], sectorIndex = s.SectorIndex, pbSectors = s.PbSectors, sessionId = s.SessionId, widget,
+        fuel = s.Fuel is { } f ? new { now = N(f.Fuel), per = N(f.PerLap, 2), laps = Math.Round(f.Laps, 1), need = Math.Round(f.Need, 1), end = Math.Round(f.End, 1), add = f.Add, spare = f.Spare } : null,
     });
+
+    /// <summary>출발 전 연료 계산기: 이 서킷·차량으로 최근에 달린 랩의 랩타임과 랩당 연료 (없으면 null).</summary>
+    public static string Fuel(LapStore store, string track, string car, int spare)
+    {
+        var (per, ms) = store.FuelBase(track, car);
+        return J(new { per = N(per, 2), lapMs = ms, spare });
+    }
 
     /// <summary>서킷·차량 조합 (최근에 달린 것부터).</summary>
     /// compare = 비교 탭 기본 조합 (주행 기록이 있는 랩을 가장 최근에 달린 조합의 번호, 없으면 -1).

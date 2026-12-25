@@ -367,3 +367,7 @@ td.wrapcell { white-space: normal; min-width: 120px; word-break: keep-all; }
 #dvPick .label { margin: 16px 0 8px; } #dvPick .hint { margin-top: 14px; font-size: 13px; } #dvPick .btns { gap: 6px; }
 @media (max-width: 900px) { .dv { grid-template-columns: minmax(0, 1fr); gap: 24px; } .dv-left { position: static; max-width: 520px; width: 100%; margin: 0 auto; } }
 @media (max-width: 640px) { .dv-right .opt { flex-wrap: wrap; } .dv-right .opt > .t { flex: 1 0 auto; } .dv-right .ledrows .opt > .t { flex: 1 1 60%; } .dv-right .ledrows .btns { order: 3; flex: 1 1 100%; } .opt input[type=range] { width: 150px; } }
+.fuelin { display: flex; flex-wrap: wrap; gap: 16px 28px; align-items: flex-start; margin-top: 14px; }
+.fuelin > * { display: flex; flex-direction: column; gap: 6px; }
+.fuelin input { width: 76px; text-align: center; font-family: var(--mono); }
+.fuelin .fuelout { margin-left: auto; min-width: 130px; gap: 0; }

@@ -13,6 +13,16 @@ tabs.drive = (() => {
         <div class="sess-note" id="dLastNote" hidden></div>
       </div>
       <div class="panel gap" id="dGoals" hidden><div class="head"><h2>목표까지</h2></div><div id="dGoalsTbl"></div></div>
+      <div class="panel gap" id="dCalc" hidden>
+        <div class="head"><h2>레이스 연료 계산</h2><div class="filters" style="margin:0"><select id="dCalcT" aria-label="서킷"></select><select id="dCalcC" aria-label="차량"></select></div></div>
+        <div class="fuelin">
+          <label><span class="label">레이스 시간</span><span><input type="number" id="dCalcMin" min="1" max="1440"> 분</span></label>
+          <div><span class="label">랩타임</span><span><input type="number" id="dCalcLm" min="0" max="59" aria-label="랩타임 분"> : <input type="number" id="dCalcLs" min="0" max="59.9" step="0.1" aria-label="랩타임 초"></span></div>
+          <label><span class="label">랩당 연료</span><span><input type="number" id="dCalcPer" min="0.1" max="30" step="0.01"> L</span></label>
+          <div><span class="label">여유 랩</span><span class="seg" id="dCalcSp">${[0, 1, 2, 3].map(n => `<button data-n="${n}">${n}</button>`).join('')}</span></div>
+          <div class="fuelout" aria-live="polite"><span class="label">넣을 연료</span><div class="tile-v" id="dCalcOut">—</div><div class="sub" id="dCalcSub"></div></div>
+        </div>
+      </div>
       <div id="dWeekSlot"></div>
       <div class="panel gap" id="dFav" hidden><div class="head"><h2>자주 달린 조합</h2></div><div class="row cols4 gap favs" id="dFavCards"></div></div>
       <div class="tipline gap" id="dTip" hidden></div>
@@ -40,6 +50,7 @@ tabs.drive = (() => {
         <div id="dGoalBox" hidden><div class="label" style="margin-top:14px">목표 랩타임</div><div class="big-v" id="dGoal">—</div><div class="sub" id="dGoalSub"></div></div>
       </div>
     </div>
+    <div class="panel gap" id="dFuel" hidden><h2>레이스 연료</h2><div class="row cols4 gap" id="dFuelTiles"></div></div>
     <div class="panel gap"><h2 id="dLapsTitle">이번 세션 랩</h2><div id="dLaps"></div><div class="empty" id="dLapsEmpty">이번 세션에서 완주한 랩이 아직 없습니다.</div></div>
     <div class="panel gap" id="dFb" hidden>
       <div class="head"><h2 id="dFbTitle">방금 랩</h2><span class="fb-sum" id="dFbSum"></span></div>
@@ -101,12 +112,64 @@ tabs.drive = (() => {
     box.insertAdjacentHTML('beforeend', '<div class="note">개인 최고 칸은 이 주가 시작되기 전 최고에서 얼마나 줄였는지입니다. 행을 누르면 전체 기록 탭으로 갑니다.</div>');
   }
 
+  // ---- 출발 전 연료 계산기 ----
+  // 랩타임과 랩당 연료는 최근 기록에서 채우고 고칠 수 있다. 기록에 연료가 없으면 전에 적은 값을 쓴다.
+  let fc = null, fcSpare = 1, fcReq = 0, fcKey = null;
+  const fcEl = { min: $('#dCalcMin', el), lm: $('#dCalcLm', el), ls: $('#dCalcLs', el), per: $('#dCalcPer', el) };
+  const fcPick = comboPicker($('#dCalcT', el), $('#dCalcC', el), c => { choose(c); fuelFill(c); });
+  fcEl.min.value = localStorage.getItem('fuelMin') || 60;
+  function fuelCalc() {
+    $$('#dCalcSp button', el).forEach(b => { b.classList.toggle('on', +b.dataset.n === fcSpare); b.setAttribute('aria-pressed', +b.dataset.n === fcSpare); });
+    const min = +fcEl.min.value, ms = (+fcEl.lm.value * 60 + +fcEl.ls.value) * 1000, per = +fcEl.per.value;
+    const out = $('#dCalcOut', el), sub = $('#dCalcSub', el);
+    if (!(min > 0) || !(ms >= 10000) || !(per > 0)) { out.textContent = '—'; sub.textContent = !(min > 0) ? '레이스 시간을 적으세요' : !(ms >= 10000) ? '랩타임을 적으세요' : '랩당 연료를 적으세요'; return; }
+    const laps = Math.ceil(min * 60000 / ms - 1e-9);
+    out.innerHTML = `${Math.ceil((laps + fcSpare) * per - 1e-6)}<span class="u">L</span>`;
+    sub.textContent = `${laps}랩${fcSpare ? ` + 여유 ${fcSpare}랩` : ''}`;
+  }
+  async function fuelFill(c) {
+    const my = ++fcReq, key = `${c.track}|${c.car}`;
+    let d; try { d = await api('fuel', { track: c.track, car: c.car }); } catch { return; }
+    if (my !== fcReq) return;
+    fc = c; if (PC || fcKey == null) fcSpare = d.spare;
+    const now = `${key}|${d.lapMs}|${d.per}`;
+    if (now !== fcKey) {      // 같은 기록이면 적어 둔 값을 지우지 않는다
+      fcKey = now;
+      const t = d.lapMs == null ? null : Math.round(d.lapMs / 100);
+      fcEl.lm.value = t == null ? '' : Math.floor(t / 600); fcEl.ls.value = t == null ? '' : (t % 600 / 10).toFixed(1);
+      fcEl.per.value = d.per ?? localStorage.getItem('fuelPer:' + key) ?? '';
+    }
+    fuelCalc();
+  }
+  for (const i of Object.values(fcEl)) i.oninput = () => {
+    if (i === fcEl.min) localStorage.setItem('fuelMin', i.value);
+    if (i === fcEl.per && fc) localStorage.setItem(`fuelPer:${fc.track}|${fc.car}`, i.value);
+    fuelCalc();
+  };
+  $$('#dCalcSp button', el).forEach(b => b.onclick = () => { fcSpare = +b.dataset.n; fuelCalc(); if (PC) set('fuelSpare', fcSpare); });
+
+  /** 레이스 중: 완주까지 필요한 연료. */
+  let fuelHtml = '';
+  function fuelLive(f) {
+    $('#dFuel', el).hidden = !f;
+    if (!f) return;
+    const L = '<span class="u">L</span>', ink = f.end < 0 ? 'bad' : f.add > 0 ? '' : 'green';
+    const card = (t, v, sub, cls = '') => `<div class="card"><div class="label">${t}</div><div class="tile-v ${cls}">${v}</div><div class="sub">${sub}</div></div>`;
+    const h = card('남은 연료', f.now.toFixed(1) + L, `랩당 ${f.per.toFixed(2)}L`)
+      + card('완주까지', f.laps.toFixed(1) + '<span class="u">랩</span>', `${f.need.toFixed(1)}L 필요`)
+      + card('완주 때 남을 연료', f.end.toFixed(1).replace('-', '−') + L, f.end < 0 ? '모자람' : '', ink)
+      + card('더 넣을 연료', f.add + L, f.spare ? `여유 ${f.spare}랩 포함` : '', ink);
+    if (h !== fuelHtml) $('#dFuelTiles', el).innerHTML = fuelHtml = h;
+  }
+
   /** 메인 화면 채우기. */
   async function loadHome() {
     const my = ++homeReq;
     let h; try { [h] = await Promise.all([api('home'), loadCombos()]); } catch { return; }
     if (my !== homeReq) return;
     home = h;
+    $('#dCalc', el).hidden = !combos?.list.length;
+    { const c = fcPick.set(chosenIndex()); if (c) fuelFill(c); }
     const s = h.last;
     $('#dHomeEmpty', el).hidden = !!s; $('#dLast', el).hidden = !s;
     $('#dLastCmp', el).hidden = !s || s.clean < 2;   // 비교하려면 유효 랩이 두 개는 있어야
@@ -232,6 +295,7 @@ tabs.drive = (() => {
     const dl = $('#dDelta', el);
     if (driving && s.delta != null) { dl.textContent = delta(s.delta); dl.style.color = s.delta <= 0 ? C.green : C.invalid; $('#dDeltaLabel', el).hidden = false; }
     else { dl.textContent = ''; $('#dDeltaLabel', el).hidden = true; }
+    fuelLive(driving ? s.fuel : null);
     // 섹터 칸: 끝난 섹터는 그 시간, 지금 섹터는 흐르는 시간 + 진행 막대
     const splits = s.splits || [], best = data?.bestSectors || [];
     sectors.forEach((b, i) => {

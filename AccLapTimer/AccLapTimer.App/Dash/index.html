@@ -692,10 +692,14 @@ function setShift(on) { if (on !== shift) { shift = on; $('root').classList.togg
 // 이름, 칸에 적는 짧은 이름, 글자 수(크기를 정한다), 값, 색. 색이 함수면 값에 따라 글자색이 바뀐다.
 const near = (f, d) => { const r = f.race?.rel, i = r ? r.findIndex((x) => x.me) : -1, o = i < 0 ? null : r[i + d]; return o && o.n ? o.g : '—'; };
 const pos = (v, n) => v > 0 && v < 999 ? v.toFixed(n) : '—';
+const fuelInk = (f) => f.rf ? ['#3CE068', '#FFD12E', '#FF6B6B'][f.rf.low] : '';   // 넉넉함 · 여유 랩이 모자람 · 완주도 모자람
 const ITEMS = {
   tc: ['TC', 'TC', 2, (f) => f.tc, '#3BA7FF'], tcc: ['TC CUT', 'TC CUT', 2, (f) => f.tcCut, '#33D6E0'], abs: ['ABS', 'ABS', 2, (f) => f.abs, '#FFD12E'],
   bb: ['브레이크 밸런스', 'BB', 3.5, (f) => pos(f.bb, 1), '#FF5A36'], map: ['엔진 맵', 'MAP', 2, (f) => f.map, '#3CE068'],
   fuel: ['남은 연료', '연료 L', 4.5, (f) => f.fuel.toFixed(1)], fuellap: ['랩당 연료', '랩당 L', 3.5, (f) => pos(f.fuelLap, 2)], fuelleft: ['연료로 달릴 랩', '남은 랩', 3.5, (f) => pos(f.fuelLaps, 1)],
+  // 레이스에서만 값이 있다
+  racelaps: ['레이스 남은 랩', '완주까지', 4, (f) => f.rf ? f.rf.laps.toFixed(1) : '—'], fuelneed: ['완주에 필요한 연료', '필요 L', 4.5, (f) => f.rf ? f.rf.need.toFixed(1) : '—'],
+  fueladd: ['더 넣을 연료', '넣을 L', 3, (f) => f.rf ? f.rf.add : '—', (f) => fuelInk(f)], fuelend: ['완주 때 남을 연료', '완주 때 L', 4.5, (f) => f.rf ? f.rf.end.toFixed(1).replace('-', '−') : '—', (f) => fuelInk(f)],
   delta: ['델타', '델타', 5.5, (f) => deltaText(f.delta), (f) => f.delta == null ? '' : f.delta < 0 ? '#3CE068' : f.delta > 0 ? '#FF6B6B' : ''],
   cur: ['지금 랩', '지금 랩', 5, (f) => lapTimeShort(f.cur), (f) => f.valid ? '' : '#EF4444'], last: ['지난 랩', '지난 랩', 7, (f) => lapTime(f.last)],
   best: ['세션 최고', '세션 최고', 7, (f) => lapTime(f.best), () => '#D9A8F0'], est: ['예상 랩', '예상', 7, (f) => lapTime(f.est), () => '#8FE3A8'],
@@ -773,7 +777,7 @@ if (EDIT) {
   const rel = [row(3, 'KIM', 'ferrari_296_gt3', 107120, '3.4', 0.2), row(4, 'LEE', 'bmw_m4_gt3', 107480, '1.2', -0.3), row(5, '나', 'porsche_992_gt3_r', 107382, '', null, 1), row(6, 'PARK', 'mclaren_720s_gt3_evo', 107910, '0.8', 0.1), row(7, 'CHOI', 'audi_r8_lms_evo_ii', 108204, '2.9', -0.4)];
   render({ state: 'live', session: '레이스', left: 1475000, pos: 5, cars: 20, lap: 12, cur: 63420, valid: true, delta: -214, deltaLabel: '세션 최고 대비', best: 107382, last: 107906, est: 107168,
     sectors: [{ pace: 'green' }, { pace: 'cur' }, { pace: '' }], gear: '4', rpm: 6480, maxRpm: 8250, kmh: 187, tyre: '드라이', psi: [27.4, 27.6, 27.1, 27.2], temp: [84, 86, 81, 82], brake: [412, 420, 338, 341],
-    tc: 3, tcCut: 2, abs: 4, bb: 57.5, map: 1, limiter: false, fuel: 38.4, fuelLap: 2.74, fuelLaps: 14, air: 24, road: 31, grip: '최적', flag: '', car: at(20),
+    tc: 3, tcCut: 2, abs: 4, bb: 57.5, map: 1, limiter: false, fuel: 38.4, fuelLap: 2.74, fuelLaps: 14, rf: { laps: 14.4, need: 39.5, end: -1.1, add: 4, low: 2 }, air: 24, road: 31, grip: '최적', flag: '', car: at(20),
     timing: { pos: 5, driver: 'DRIVER', car: 'porsche_992_gt3_r', wet: false, tyre: true, running: true, time: 63420, valid: true, delta: -214, target: 107382, targetLabel: 'SESSION BEST', sectors: ['green', '', ''] },
     race: { rel, std: rel, relNote: '트랙', stdNote: '레이스' } });
 }

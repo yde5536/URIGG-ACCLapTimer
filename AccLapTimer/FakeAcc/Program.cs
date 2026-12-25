@@ -14,7 +14,7 @@ using System.Text;
 using AccLapTimer.Core.Shm;
 
 int laps = 4; double speed = 25; bool cumulative = false; string track = "monza", car = "ferrari_296_gt3";
-bool restarts = false, traffic = false; int udpPort = 0; bool practice = false;
+bool restarts = false, traffic = false; int udpPort = 0, session = 0; bool practice = false;
 for (int i = 0; i < args.Length; i++)
 {
     switch (args[i])
@@ -26,6 +26,7 @@ for (int i = 0; i < args.Length; i++)
         case "--car": car = args[++i]; break;
         case "--traffic": traffic = true; break;     // 옆 차 알림 확인용: 왼쪽과 오른쪽으로 번갈아 붙는 차 한 대
         case "--race": udpPort = int.Parse(args[++i]); break;   // 이 포트로 방송용 연결을 받아 20대 레이스를 흉내 낸다 (비밀번호 "test")
+        case "--session": session = int.Parse(args[++i]); break;   // 0 연습, 2 레이스 (다른 차 없이)
         case "--practice": practice = true; break;              // --race와 함께: 레이스 대신 연습 세션
         case "--restarts": restarts = true; break;   // 랩 2는 유효인 채로, 랩 3은 무효가 된 뒤 한 번씩 차고로 돌아가 다시 시작
     }
@@ -70,7 +71,7 @@ try
 
     W(st, AccLayout.Static.Track, track); W(st, AccLayout.Static.CarModel, car);
     W(st, AccLayout.Static.PlayerName, "Test"); W(st, AccLayout.Static.PlayerSurname, "Driver"); I(st, AccLayout.Static.SectorCount, 3);
-    I(gfx, AccLayout.Graphics.Session, udpPort > 0 && !practice ? 2 : 0);
+    I(gfx, AccLayout.Graphics.Session, udpPort > 0 && !practice ? 2 : session);
     if (udpPort > 0) { I(gfx, AccLayout.Graphics.PlayerCarId, FakeRace.Me); I(gfx, AccLayout.Graphics.CarId, FakeRace.Me); race = new FakeRace(udpPort, speed, practice); }
     I(gfx, AccLayout.Graphics.ILastTime, AccLayout.InvalidTime); I(gfx, AccLayout.Graphics.IBestTime, AccLayout.InvalidTime);
     I(gfx, AccLayout.Graphics.IsValidLap, 1);

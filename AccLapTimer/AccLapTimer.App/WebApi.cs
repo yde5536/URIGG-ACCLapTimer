@@ -58,6 +58,7 @@ public sealed class WebApi(AppServices svc, MainWindow win)
             "/api/records" => WebData.Records(store, r.Q("track"), r.Q("car"), r.Q("all") == "1"),
             "/api/comparelist" => WebData.CompareList(store, r.Q("track"), r.Q("car"), r.Q("other") == "1"),
             "/api/week" => WebData.Week(store, int.TryParse(r.Q("back"), out var back) ? Math.Clamp(back, 0, 520) : 0),
+            "/api/fuel" => WebData.Fuel(store, r.Q("track"), r.Q("car"), svc.Settings.FuelSpare),
             "/api/ledart" => LedArtJson(r.Q("name")),
             "/api/csv" => DashJson.S(new { name = CsvName(r.Q("tn"), r.Q("cn")), csv = WebData.Csv(store, r.Q("track"), r.Q("car"), r.Q("tn"), r.Q("cn")) }),
             "/api/compare" => WebData.Compare(store, Id("a"), Id("b")),
@@ -142,6 +143,7 @@ public sealed class WebApi(AppServices svc, MainWindow win)
         {
             case "saveTraces": s.SaveTraces = v.GetBoolean(); svc.Recorder.SaveTraces = s.SaveTraces; break;
             case "alwaysOnTop": s.AlwaysOnTop = v.GetBoolean(); win.SetTopmost(s.AlwaysOnTop); break;
+            case "fuelSpare": svc.Recorder.FuelSpare = s.FuelSpare = Math.Clamp(v.GetInt32(), 0, 3); break;
             case "pbSound": s.PbSound = v.GetBoolean(); break;
             case "purpleSound": s.PurpleSound = v.GetBoolean(); break;
             case "autoUpdate": s.AutoUpdate = v.GetBoolean(); break;
