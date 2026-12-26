@@ -65,6 +65,7 @@ ACC 공유 메모리(`Local\acpmf_physics`, `acpmf_graphics`, `acpmf_static`)를
 - [x] 대시보드 화면 구성: 칸마다 항목 고르기, 탭 켜고 끄기(DashLayout, SSE "layout"). 화면·장치 창은 진짜 대시보드를 `?edit=1`로 띄워 견본 값으로 고치게 함. 항목 목록은 Dash/index.html의 ITEMS·PANELS 한 곳 (v1.19.0)
 - [x] 레이스 연료 계산(FuelPlan·FuelMeter): 레이스 중 주행 탭과 대시보드 항목 4가지, 주행 탭 메인 화면의 출발 전 계산기 (v1.20.0). 선두 위치는 보지 않고 여유 랩으로 대신함. 실제 레이스에서 확인 전
 - [x] 업데이트 때 바탕화면 바로 가기를 새로 만들지 않기 (아이콘 자리 유지) (v1.20.1)
+- [x] Claude 연결(MCP, 읽기 전용): `AccLapTimer.exe --claude`가 창 없이 답함(ClaudeHost), 화면·장치 창에서 Claude 앱 설정에 넣고 뺌(ClaudeLink), 답은 Core의 ClaudeTools (v1.21.0). Claude 앱이 설치본을 잠그지 않게 `%LOCALAPPDATA%\AccLapTimer\Claude`의 복사본을 씀. 실제 Claude 앱에서 확인 전. **기능을 더하거나 바꾸면 `AccLapTimer.App/Claude/guide.md`도 고친다**
 - [ ] LED 패널을 실제 보드로 확인, 옆 차 판정 거리(Spotter)를 실제 주행으로 확인
 - [ ] 타이밍 위젯을 대시보드와 같은 HTML 한 벌로 (보류: 전체 화면 게임에서 초점을 뺏을 위험)
 

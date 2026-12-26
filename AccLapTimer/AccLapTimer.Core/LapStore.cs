@@ -154,9 +154,22 @@ public sealed class LapStore
         tx.Commit();
     }
 
+    private readonly bool _readOnly;
+
+    private LapStore(string path, bool readOnly) { Path = System.IO.Path.GetFullPath(path); _readOnly = readOnly; }
+
+    /// <summary>
+    /// 읽기만 하는 저장소 (클로드 연결용). 표를 만들거나 고치지 않고, 쓰려고 하면 SQLite가 거절한다.
+    /// 연결을 쥐고 있지 않는다: 쥐고 있으면 앱에서 기록 파일을 다른 곳으로 옮길 수 없다.
+    /// </summary>
+    public static LapStore OpenReadOnly(string path) =>
+        File.Exists(path) ? new LapStore(path, true) : throw new FileNotFoundException("기록 파일이 없습니다.", path);
+
     private SqliteConnection Open()
     {
-        var c = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = Path }.ToString());
+        var c = new SqliteConnection((_readOnly
+            ? new SqliteConnectionStringBuilder { DataSource = Path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }
+            : new SqliteConnectionStringBuilder { DataSource = Path }).ToString());
         c.Open();
         return c;
     }

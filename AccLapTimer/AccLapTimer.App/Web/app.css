@@ -358,6 +358,7 @@ td.wrapcell { white-space: normal; min-width: 120px; word-break: keep-all; }
 .dv-right section > .d { font-size: 12px; color: var(--dim); margin-top: 8px; }
 .dv-right .ledrows { margin-top: 0; } .dv-right .ledrows .opt > .t { flex: 0 0 150px; } .dv-right .ledrows .opt > :last-child { margin-left: auto; }
 .dv-right .url { font-size: 16px; }
+.dv-right textarea { display: block; width: 100%; resize: vertical; font: inherit; line-height: 1.5; color: inherit; background: var(--inner); border: 1px solid var(--input); border-radius: 6px; padding: 8px 10px; margin-top: 10px; }
 .dv-right .seg { display: inline-flex; margin: 16px 0 6px; }
 .dv-right .seg[hidden] { display: none; }
 #dvPgs { align-items: center; margin-top: 10px; } #dvPgs .offpg { opacity: .5; }

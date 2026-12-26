@@ -108,6 +108,7 @@ public sealed class WebApi(AppServices svc, MainWindow win)
             overlayLap = s.OverlayLap, overlayTrend = s.OverlayTrend, overlayDemo = svc.OverlayDemoOn, overlayStatus = svc.Broadcast.Status,
             dashEnabled = s.DashEnabled, port = s.DashPort, lanError = _lanError, lan,
             dashLayout = s.DashLayout ?? new(),
+            claude = remote ? null : new { linked = ClaudeLink.Linked, note = s.ClaudeNote },
         });
     }
 
@@ -167,6 +168,7 @@ public sealed class WebApi(AppServices svc, MainWindow win)
                 catch (Exception ex) { msg = $"자동 실행을 바꾸지 못했습니다. {ex.Message}"; }
                 return msg;
             case "dashLayout": svc.SetDashLayout(v.ValueKind == JsonValueKind.Null ? null : v.Deserialize<DashLayout>(DashJson.Opt)); break;
+            case "claudeNote": { string t = v.GetString() ?? ""; s.ClaudeNote = t.Length > 1000 ? t[..1000] : t; break; }
             case "dashEnabled":
                 s.DashEnabled = v.GetBoolean();
                 s.Save();
@@ -222,6 +224,8 @@ public sealed class WebApi(AppServices svc, MainWindow win)
             case "update": return await Update();
             case "changeDb": return ChangeDb();
             case "openFolder": OpenFolder(); return null;
+            case "claudeLink": return await Task.Run(ClaudeLink.Link);
+            case "claudeUnlink": return ClaudeLink.Unlink();
             case "newKey": svc.NewKey(); win.KeyChanged(); return null;
             case "openDevices": win.OpenDevices(); return null;
             case "openDash":

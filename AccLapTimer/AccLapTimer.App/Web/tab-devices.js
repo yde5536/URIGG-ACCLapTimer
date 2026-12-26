@@ -20,6 +20,7 @@ tabs.devices = (() => {
         <div data-row="game"><button data-sel="game"><b>게임 위에 띄우기</b><small id="dvGameSt"></small></button></div>
         <div data-row="led"><button data-sel="led"><b>LED 패널</b><small id="dvLedSt"></small></button>${sw('ledEnabled', 'LED 패널')}</div>
         <div data-row="phone"><button data-sel="phone"><b>휴대폰·태블릿</b><small id="dvPhoneSt"></small></button>${sw('dashEnabled', '다른 기기에서 접속 허용')}</div>
+        <div data-row="claude" class="pc"><button data-sel="claude"><b>Claude</b><small id="dvClaudeSt"></small></button></div>
       </div>
     </div>
     <div class="dv-right">
@@ -85,6 +86,14 @@ tabs.devices = (() => {
         </div>
         </div>
       </section>
+      <section data-sec="claude" hidden><h2>Claude</h2>
+        <div class="opt"><div><div class="t">PC용 Claude 앱에 연결</div><div class="d">Claude 앱이 내 기록을 읽고 답합니다. 기록을 바꾸지는 못합니다. 답에 필요한 기록은 Claude로 전송됩니다.</div></div>
+          <button class="btn sm" id="dvClaudeBtn"></button></div>
+        <div class="warn" id="dvClaudeMsg" hidden></div>
+        <h2>클로드에게 알려 줄 내 정보</h2>
+        <textarea id="dvClaudeNote" rows="4" maxlength="1000" aria-label="클로드에게 알려 줄 내 정보" placeholder="예: 휠 없이 패드로 달립니다. 스프린트 레이스를 준비하고 있습니다."></textarea>
+        <div class="btns" style="margin-top:10px"><button class="btn sm" id="dvClaudeSave">저장</button></div>
+      </section>
     </div></div>`);
 
   function sw(name, title) { return `<label class="switch"><input type="checkbox" data-set="${name}" aria-label="${title}"><span></span></label>`; }
@@ -96,7 +105,7 @@ tabs.devices = (() => {
   // ---- 왼쪽 그림·목록에서 고르면 오른쪽이 바뀐다 ----
   let sel = localStorage.getItem('devSel');
   function pick(k) {
-    sel = ['game', 'led', 'phone'].includes(k) ? k : 'game';
+    sel = ['game', 'led', 'phone', ...(PC ? ['claude'] : [])].includes(k) ? k : 'game';
     localStorage.setItem('devSel', sel);
     for (const s of $$('[data-sec]', el)) s.hidden = s.dataset.sec !== sel;
     for (const r of $$('[data-row]', el)) r.classList.toggle('on', r.dataset.row === sel);
@@ -142,6 +151,22 @@ tabs.devices = (() => {
   showQr();
   for (const b of $$('[data-qr]', el)) b.onclick = () => { qrOpen = qrOpen === b.dataset.qr ? null : b.dataset.qr; showQr(); };
   $('#dvPortApply', el).onclick = async () => { await set('port', $('#dvPort', el).value); load(); };
+
+  // ---- Claude 앱 연결 ----
+  const claudeMsg = text => { const m = $('#dvClaudeMsg', el); m.hidden = !text; m.textContent = text || ''; };
+  $('#dvClaudeBtn', el).onclick = async e => {
+    const on = settings.claude.linked;
+    e.target.disabled = true; const r = await act(on ? 'claudeUnlink' : 'claudeLink'); e.target.disabled = false;
+    claudeMsg(r?.ok ? `Claude 앱을 완전히 껐다 켜면 ${on ? '끊깁니다' : '쓸 수 있습니다'}. 창을 닫는 것만으로는 안 꺼지니 작업 표시줄 오른쪽의 Claude 아이콘에서 종료하세요.` : r?.message);
+    load();
+  };
+  $('#dvClaudeNote', el).oninput = e => { e.target.dataset.dirty = 1; };
+  $('#dvClaudeSave', el).onclick = async () => {
+    const n = $('#dvClaudeNote', el), r = await set('claudeNote', n.value);
+    if (r?.ok) delete n.dataset.dirty;
+    if (r?.ok) toast('저장했습니다. Claude 앱을 껐다 켜면 반영됩니다.');
+    load();
+  };
 
   // ---- 게임 위의 표 ----
   for (const b of $$('[data-ovn]', el)) b.onclick = async () => { await set('overlayCars', +b.dataset.ovn); load(); };
@@ -350,6 +375,11 @@ tabs.devices = (() => {
     status('#dvGameSt', shown.join(', ') || '꺼짐', shown.length);
     if (!s.ledEnabled) status('#dvLedSt', '꺼짐');
     status('#dvPhoneSt', s.lanError ? '켜지 못함' : !s.lan ? '꺼짐' : s.lan.clients > 0 ? `접속한 기기 ${s.lan.clients}대` : '접속한 기기 없음', s.lan?.clients > 0);
+    if (s.claude) {
+      status('#dvClaudeSt', s.claude.linked ? '연결함' : '연결 안 함', s.claude.linked);
+      const b = $('#dvClaudeBtn', el); b.textContent = s.claude.linked ? '연결 끊기' : '연결하기'; b.classList.toggle('primary', !s.claude.linked);
+      const n = $('#dvClaudeNote', el); if (document.activeElement !== n && !n.dataset.dirty) n.value = s.claude.note;
+    }
     $('#dvOvDemo', el).textContent = s.overlayDemo ? '예시 끄기' : '예시 띄우기';
     const link = $('#dvOvLink', el); link.hidden = !s.overlayStatus; link.textContent = s.overlayStatus;
     const err = $('#dvLanError', el); err.hidden = !s.lanError; err.textContent = s.lanError;

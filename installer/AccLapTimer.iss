@@ -78,5 +78,13 @@ Filename: "{app}\{#AppExe}"; Description: "{#AppName} 실행"; Flags: nowait pos
 ; 앱 안에서 자동 업데이트할 때는 조용히(/SILENT) 설치되므로, 끝나면 새 버전을 바로 다시 띄운다
 Filename: "{app}\{#AppExe}"; Flags: nowait; Check: WizardSilent
 
+[UninstallRun]
+; Claude 앱에 연결해 두었으면 그 연결도 지운다 (다른 연결은 그대로 둔다)
+Filename: "{app}\{#AppExe}"; Parameters: "--claude-unlink"; Flags: runhidden waituntilterminated; RunOnceId: "ClaudeUnlink"
+
+[UninstallDelete]
+; Claude 앱이 쓰도록 복사해 둔 실행 파일
+Type: filesandordirs; Name: "{localappdata}\AccLapTimer\Claude"
+
 ; 랩 기록(문서\ACC 랩타임 기록기\laps.db)과 설정(%APPDATA%\AccLapTimer)은 제거해도 남긴다.
 ; 다시 설치하면 기록을 그대로 이어 쓸 수 있게 하려고.

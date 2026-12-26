@@ -34,6 +34,7 @@ public sealed class AppSettings
 
     /// <summary>LED 스레드가 읽는 사본. 설정이 바뀔 때마다 새로 만든다.</summary>
     public LedOptions LedOptions() => new(LedOff.ToHashSet(), LedArt.Where(a => a.Value?.Ok == true).ToDictionary(a => a.Key, a => a.Value), LedGear);
+    public string ClaudeNote { get; set; } = "";      // 클로드에게 알려 줄 내 정보
     public bool OverlayRel { get; set; }              // 간격표 (앞뒤 차)
     public bool OverlayStd { get; set; }              // 순위표
     public int OverlayCars { get; set; } = 3;         // 앞뒤로 보일 차 수
@@ -117,6 +118,7 @@ public sealed class AppServices : IDisposable
             () => Web.LedClients > 0);
         Broadcast = new BcClient(Race, () => (Settings.OverlayRel || Settings.OverlayStd || Web.DashClients > 0) && RacingNow);
         StartWeb();
+        _ = Task.Run(ClaudeLink.Refresh);
     }
 
     /// <summary>다른 차와 함께 달리는 세션을 주행 중인지. 핫랩처럼 혼자 달리는 세션에서는 표를 띄우지 않는다.</summary>
