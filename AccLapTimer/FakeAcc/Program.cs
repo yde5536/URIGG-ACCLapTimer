@@ -3,6 +3,8 @@
 // 게임 없이 기록기의 대기 → 감지 → 랩 기록 → 주행 기록(도미넌스) → 게임 종료 감지 흐름을 확인하려고 만든 것이다.
 //
 //   dotnet run --project FakeAcc -- --laps 4 --speed 25
+//   --ac : 원래 아세토코르사(AC1) 형식으로 쓴다 (좌표·피트 레인·깃발 위치가 다르고, 유효 랩 대신 트랙 밖 바퀴 수)
+//   --config 레이아웃 : AC1 서킷 레이아웃 (예: gp)
 //
 // 실제 ACC가 켜져 있으면 같은 이름을 덮어쓰게 되므로 실행을 거부한다.
 // 게임이 켜진 상태에서 테스트하려면 기록기와 가짜 ACC 모두에 ACC_SHM_SUFFIX=_test 를 설정한다.
@@ -14,7 +16,7 @@ using System.Text;
 using AccLapTimer.Core.Shm;
 
 int laps = 4; double speed = 25; bool cumulative = false; string track = "monza", car = "ferrari_296_gt3";
-bool restarts = false, traffic = false; int udpPort = 0, session = 0; bool practice = false;
+bool restarts = false, traffic = false; int udpPort = 0, session = 0; bool practice = false; bool ac = false; string config = "";
 for (int i = 0; i < args.Length; i++)
 {
     switch (args[i])
@@ -29,6 +31,8 @@ for (int i = 0; i < args.Length; i++)
         case "--session": session = int.Parse(args[++i]); break;   // 0 연습, 2 레이스 (다른 차 없이)
         case "--practice": practice = true; break;              // --race와 함께: 레이스 대신 연습 세션
         case "--restarts": restarts = true; break;   // 랩 2는 유효인 채로, 랩 3은 무효가 된 뒤 한 번씩 차고로 돌아가 다시 시작
+        case "--ac": ac = true; break;
+        case "--config": config = args[++i]; break;
     }
 }
 
@@ -61,6 +65,16 @@ void Idle(double seconds, int status)
     while (sw.Elapsed.TotalSeconds < seconds) { Flush(); Thread.Sleep(50); }
 }
 
+// 게임마다 위치가 다른 필드
+int gCoord = ac ? AcLayout.Graphics.CarCoordinates : AccLayout.Graphics.CarCoordinates;
+int gPitLane = ac ? AcLayout.Graphics.IsInPitLane : AccLayout.Graphics.IsInPitLane;
+int gFlag = ac ? AcLayout.Graphics.Flag : AccLayout.Graphics.Flag;
+// AC1은 유효 랩 값이 없다: 트랙 밖으로 나간 바퀴 수를 쓴다 (나갔다가 게임 시간 5초 뒤 돌아온다)
+void SetValid(bool valid) { if (ac) I(phy, AcLayout.Physics.NumberOfTyresOut, valid ? 0 : 3); else I(gfx, AccLayout.Graphics.IsValidLap, valid ? 1 : 0); }
+// AC1 구조에 없는 ACC 전용 칸은 쓰지 않는다 (AC1에서는 다른 값의 자리라서)
+void AccOnlyI(int off, int v) { if (!ac) I(gfx, off, v); }
+void AccOnlyF(int off, float v) { if (!ac) F(gfx, off, v); }
+
 var path = TrackPath.Build();
 var rnd = new Random(7);
 FakeRace? race = null;
@@ -70,18 +84,19 @@ try
     Idle(3, AccLayout.StatusOff);
 
     W(st, AccLayout.Static.Track, track); W(st, AccLayout.Static.CarModel, car);
+    if (ac) W(st, AcLayout.Static.TrackConfiguration, config);
     W(st, AccLayout.Static.PlayerName, "Test"); W(st, AccLayout.Static.PlayerSurname, "Driver"); I(st, AccLayout.Static.SectorCount, 3);
     I(gfx, AccLayout.Graphics.Session, udpPort > 0 && !practice ? 2 : session);
     if (udpPort > 0) { I(gfx, AccLayout.Graphics.PlayerCarId, FakeRace.Me); I(gfx, AccLayout.Graphics.CarId, FakeRace.Me); race = new FakeRace(udpPort, speed, practice); }
     I(gfx, AccLayout.Graphics.ILastTime, AccLayout.InvalidTime); I(gfx, AccLayout.Graphics.IBestTime, AccLayout.InvalidTime);
-    I(gfx, AccLayout.Graphics.IsValidLap, 1);
-    I(gfx, AccLayout.Graphics.ActiveCars, 1);
+    SetValid(true);
+    AccOnlyI(AccLayout.Graphics.ActiveCars, 1);
     W(gfx, AccLayout.Graphics.TyreCompound, "dry_compound");
     // 대시보드용 고정 값 (보조 장치·날씨·연료)
     I(st, AccLayout.Static.MaxRpm, 8000); F(st, AccLayout.Static.MaxFuel, 120); I(st, AccLayout.Static.NumCars, 25);
-    I(gfx, AccLayout.Graphics.Tc, 3); I(gfx, AccLayout.Graphics.TcCut, 2); I(gfx, AccLayout.Graphics.Abs, 2); I(gfx, AccLayout.Graphics.EngineMap, 0);
+    AccOnlyI(AccLayout.Graphics.Tc, 3); AccOnlyI(AccLayout.Graphics.TcCut, 2); AccOnlyI(AccLayout.Graphics.Abs, 2); AccOnlyI(AccLayout.Graphics.EngineMap, 0);
     F(phy, AccLayout.Physics.BrakeBias, 0.775f); F(phy, AccLayout.Physics.AirTemp, 22); F(phy, AccLayout.Physics.RoadTemp, 31);
-    I(gfx, AccLayout.Graphics.TrackGripStatus, 2); F(gfx, AccLayout.Graphics.FuelXLap, 3.21f);
+    AccOnlyI(AccLayout.Graphics.TrackGripStatus, 2); AccOnlyF(AccLayout.Graphics.FuelXLap, 3.21f);
     var drive = Stopwatch.StartNew();
     // 기어·rpm은 속도에서 흉내 낸다: 40km/h마다 한 단, 단 안에서 4000→8000rpm (96% 넘으면 변속 표시)
     void Dash(double kmh, bool braking, int t, int lapMs, bool yellow)
@@ -93,8 +108,10 @@ try
         I(phy, AccLayout.Physics.Rpm, (int)(4000 + 4000 * inBand));
         float fuel = (float)Math.Max(0, 42.3 - gameMs / 108000 * 3.21);
         F(phy, AccLayout.Physics.Fuel, fuel);
-        F(gfx, AccLayout.Graphics.FuelEstimatedLaps, fuel / 3.21f);
-        F(gfx, AccLayout.Graphics.SessionTimeLeft, (float)Math.Max(0, 25 * 60000 - gameMs));
+        AccOnlyF(AccLayout.Graphics.FuelEstimatedLaps, fuel / 3.21f);
+        bool byLaps = ac && session == 2;      // AC1 레이스는 랩 수로 정한 것으로
+        if (byLaps) I(gfx, AcLayout.Graphics.NumberOfLaps, laps);
+        F(gfx, AccLayout.Graphics.SessionTimeLeft, byLaps ? 0 : (float)Math.Max(0, 25 * 60000 - gameMs));
         double wave = Math.Sin(gameMs / 9000);
         for (int k = 0; k < 4; k++)
         {
@@ -102,15 +119,15 @@ try
             F(phy, AccLayout.Physics.TyreCoreTemp + k * 4, (float)(82 + 9 * wave + (k == 3 ? 12 : k * 2)));
             F(phy, AccLayout.Physics.BrakeTemp + k * 4, (float)((k < 2 ? 420 : 320) + (braking ? 90 : 0) + 20 * wave));
         }
-        I(gfx, AccLayout.Graphics.Flag, yellow ? 2 : 0);
+        I(gfx, gFlag, yellow ? 2 : 0);
         if (traffic)                             // 10초마다: 섹터 2 노란 깃발 3초, 그 뒤 왼쪽 손상
         {
             double u = drive.Elapsed.TotalSeconds;
             I(gfx, AccLayout.Graphics.GlobalYellow1 + 4, u % 10 < 3 ? 1 : 0);
             F(phy, AccLayout.Physics.CarDamage + 8, (int)((u + 5) / 10) * 15);
         }
-        I(gfx, AccLayout.Graphics.IEstimatedLapTime, lapMs);
-        I(gfx, AccLayout.Graphics.IDeltaLapTime, (int)(t * 0.002));
+        AccOnlyI(AccLayout.Graphics.IEstimatedLapTime, lapMs);
+        AccOnlyI(AccLayout.Graphics.IDeltaLapTime, (int)(t * 0.002));
     }
     I(gfx, AccLayout.Graphics.Status, AccLayout.StatusLive);
     int completed = 0, best = AccLayout.InvalidTime;
@@ -165,11 +182,11 @@ try
                 I(gfx, AccLayout.Graphics.CurrentSectorIndex, sec);
                 sector = sec;
             }
-            if (invalidAt.HasValue && t >= invalidAt) I(gfx, AccLayout.Graphics.IsValidLap, 0);
+            if (invalidAt.HasValue && t >= invalidAt) SetValid(ac && t > invalidAt + 5000);   // AC1: 5초(게임 시간) 뒤 트랙으로 돌아오면 바퀴 수가 0으로
             I(gfx, AccLayout.Graphics.ICurrentTime, t);
-            I(gfx, AccLayout.Graphics.IsInPitLane, lap == 0 && p < 0.12 ? 1 : 0);
+            I(gfx, gPitLane, lap == 0 && p < 0.12 ? 1 : 0);
             F(gfx, AccLayout.Graphics.NormalizedCarPosition, (float)p);
-            F(gfx, AccLayout.Graphics.CarCoordinates, (float)x); F(gfx, AccLayout.Graphics.CarCoordinates + 8, (float)z);
+            F(gfx, gCoord, (float)x); F(gfx, gCoord + 8, (float)z);
             if (traffic)
             {
                 // 5초 주기(실제 시간): 앞 절반은 왼쪽, 뒤 절반은 오른쪽에 나란히
@@ -195,7 +212,7 @@ try
         I(gfx, AccLayout.Graphics.LastSectorTime, sectors[2]);
         I(gfx, AccLayout.Graphics.CurrentSectorIndex, 0);
         I(gfx, AccLayout.Graphics.ICurrentTime, 0);
-        I(gfx, AccLayout.Graphics.IsValidLap, 1);
+        SetValid(true);
         F(gfx, AccLayout.Graphics.NormalizedCarPosition, 0);
         Flush();
     }

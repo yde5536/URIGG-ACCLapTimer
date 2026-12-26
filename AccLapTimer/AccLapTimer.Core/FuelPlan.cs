@@ -17,7 +17,17 @@ public sealed record FuelPlan(float Fuel, float PerLap, int LapMs, double Laps, 
     {
         if (!(perLap >= MinPerLap) || lapMs <= 0 || !(leftMs <= MaxLeftMs) || !(fuel >= 0) || double.IsNaN(position)) return null;
         double rest = 1 - Math.Clamp(position, 0, 1), after = leftMs - rest * lapMs;
-        double laps = rest + (after > 0 ? Math.Ceiling(after / lapMs) : 0), need = laps * perLap;
+        return Of(fuel, perLap, lapMs, rest + (after > 0 ? Math.Ceiling(after / lapMs) : 0), spare);
+    }
+
+    /// <summary>랩 수로 정한 레이스 (AC1). lapsLeft = 아직 완주하지 않은 랩 (지금 랩 포함).</summary>
+    public static FuelPlan? ForLaps(float fuel, float perLap, int lapMs, int lapsLeft, double position, int spare) =>
+        !(perLap >= MinPerLap) || lapMs <= 0 || lapsLeft <= 0 || !(fuel >= 0) || double.IsNaN(position) ? null
+            : Of(fuel, perLap, lapMs, lapsLeft - Math.Clamp(position, 0, 1), spare);
+
+    private static FuelPlan Of(float fuel, float perLap, int lapMs, double laps, int spare)
+    {
+        double need = laps * perLap;
         return new(fuel, perLap, lapMs, laps, need, fuel - need, (int)Math.Max(0, Math.Ceiling(need + spare * perLap - fuel - 1e-4)), spare);
     }
 }

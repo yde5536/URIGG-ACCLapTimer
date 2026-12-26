@@ -10,7 +10,7 @@ public sealed record LiveState(
     GameState State, string Track = "", string Car = "", string Session = "", string Tyre = "",
     int LapNumber = 0, int CurrentMs = 0, int SectorIndex = 0, int[]? Splits = null, bool LapValid = true,
     float? DeltaMs = null, int?[]? PbSectors = null, long? SessionId = null, float Position = 0,
-    int RacePosition = 0, string Driver = "", bool PitLap = false, FuelPlan? Fuel = null);
+    int RacePosition = 0, string Driver = "", bool PitLap = false, FuelPlan? Fuel = null, string Game = "", string Mode = "auto");
 
 /// <summary>랩 하나가 저장됐을 때 화면에 알려 주는 내용.</summary>
 public sealed record LapSaved(LapRecord Record, long LapId, long SessionId, int? PrevBestMs, bool IsPersonalBest);
@@ -47,9 +47,46 @@ public sealed class Recorder : IDisposable
     private readonly Queue<AbortedLap> _unsavedAborts = new();
     private readonly Queue<(LapRecord Lap, LapConditions? Cond)> _unsavedLaps = new();
 
+    // 게임: 두 게임의 공유 메모리 이름이 같아서, 열 때 실행 중인 프로그램을 보고 정한다 (설정에서 직접 고를 수도 있다)
+    private Game? _detected;
+    private string? _acRoot;                 // AC1 설치 폴더 (차·서킷 이름을 읽는다)
+    private (string, string)? _namesKey;     // 이름을 읽어 본 서킷·차량
+    private AcDiagnostics? _diag;
+
     public Recorder(LapStore store) => _store = store;
 
-    public LiveState State => _state;
+    public LiveState State => _state with { Mode = GameMode };
+
+    /// <summary>게임 고르기: "auto"(실행 중인 프로그램으로), "acc", "ac".</summary>
+    public string GameMode { get; set; } = "auto";
+
+    /// <summary>AC1 차·서킷 이름을 새로 읽었을 때 (기록 스레드에서 호출된다).</summary>
+    public event Action? NamesLearned;
+
+    /// <summary>지금 읽을 게임: 설정에서 고른 것, 자동이면 감지한 것 (못 찾으면 ACC).</summary>
+    private Game CurrentGame => GameMode switch { "ac" => Game.Ac, "acc" => Game.Acc, _ => _detected ?? Game.Acc };
+
+    private static string GameId(Game g) => g == Game.Ac ? "ac" : "acc";
+
+    /// <summary>실행 중인 게임 찾기: AC1 = acs.exe, ACC = AC2-Win64-Shipping.exe. AC1이면 설치 폴더도.</summary>
+    private static (Game? Game, string? AcRoot) DetectGame()
+    {
+        foreach (var name in new[] { "acs", "acs_x86" })
+        {
+            var ps = Process.GetProcessesByName(name);
+            try
+            {
+                if (ps.Length == 0) continue;
+                string? root = null;
+                try { root = Path.GetDirectoryName(ps[0].MainModule?.FileName); } catch (Exception) { }
+                return (Game.Ac, root);
+            }
+            finally { foreach (var p in ps) p.Dispose(); }
+        }
+        var acc = Process.GetProcessesByName("AC2-Win64-Shipping");
+        foreach (var p in acc) p.Dispose();
+        return (acc.Length > 0 ? Game.Acc : null, null);
+    }
 
     /// <summary>주행 중(주행·일시정지)일 때의 차 상태 (휴대폰 대시보드용). 그 밖에는 null.</summary>
     public AccTelemetry? Telemetry => _tele;
@@ -125,9 +162,12 @@ public sealed class Recorder : IDisposable
                     }
                     lastIds = null;
                     lastChange = now;
+                    (_detected, _acRoot) = DetectGame();
+                    _namesKey = null;
                 }
 
-                var snap = _shm.Read();
+                var game = CurrentGame;
+                var snap = _shm.Read(game);
 
                 // 2. 게임 종료 감지: packetId가 멈췄는지 (일시정지 중에는 멈추는 게 정상이라 제외)
                 var ids = (snap.PhysicsPacket, snap.GraphicsPacket);
@@ -149,6 +189,7 @@ public sealed class Recorder : IDisposable
                     _meter.Update(snap, now);
                     Save(_tracker.Update(sample, now));
                     wasLive = true;
+                    if (game == Game.Ac) AcExtras(snap, now);
                     _state = BuildState(snap);
                     _tele = snap.Tele;
                     if (!Sleep(PollMs)) break;
@@ -162,7 +203,7 @@ public sealed class Recorder : IDisposable
                     _tracker.Reset();
                     _meter.Reset();
                     wasLive = false;
-                    _state = new LiveState(snap.Status == AccLayout.StatusReplay ? GameState.Replay : GameState.Menu);
+                    _state = new LiveState(snap.Status == AccLayout.StatusReplay ? GameState.Replay : GameState.Menu, Game: GameId(game));
                     _tele = null;
                     if (!Sleep(500)) break;
                 }
@@ -204,18 +245,34 @@ public sealed class Recorder : IDisposable
             s.Track, s.Car, AccLayout.SessionName(s.Session), s.Tyre,
             s.CompletedLaps + 1, s.CurrentTimeMs, s.SectorIndex, [.. _tracker.CurrentSplits], _tracker.CurrentLapValid,
             delta, _pb?.Sectors, sid == 0 ? null : sid, s.Position,
-            s.RacePosition, s.Surname.Length > 0 ? s.Surname : s.Player, pit, Fuel(s));
+            s.RacePosition, s.Surname.Length > 0 ? s.Surname : s.Player, pit, Fuel(s), GameId(s.Game));
     }
 
     /// <summary>레이스에서만: 완주까지 필요한 연료.</summary>
     private FuelPlan? Fuel(AccSnapshot s)
     {
         if (AccLayout.SessionName(s.Session) != "RACE" || s.Tele is not { } t) return null;
-        if (s.CompletedLaps == 0 && !(t.SessionLeftMs > 0)) return null;      // 시작 전: 남은 시간이 아직 없다
+        bool byLaps = t.RaceLaps > 0 && !(t.SessionLeftMs > 0);                // AC1: 시간이 아니라 랩 수로 정한 레이스
+        if (!byLaps && s.CompletedLaps == 0 && !(t.SessionLeftMs > 0)) return null;      // 시작 전: 남은 시간이 아직 없다
         int gen = _tracker.SessionGeneration;
         if (_fuelKey != (s.Track, s.Car, gen)) { _fuelPast = _store.FuelBase(s.Track, s.Car); _fuelKey = (s.Track, s.Car, gen); }
-        return FuelPlan.Build(t.Fuel, _fuel.PerLap(gen, t.FuelPerLap, _fuelPast.PerLap), _fuel.LapMs(gen, _fuelPast.LapMs, t.EstimatedMs),
-            Math.Max(0, t.SessionLeftMs), s.Position, FuelSpare);
+        float per = _fuel.PerLap(gen, t.FuelPerLap, _fuelPast.PerLap); int ms = _fuel.LapMs(gen, _fuelPast.LapMs, t.EstimatedMs);
+        return byLaps ? FuelPlan.ForLaps(t.Fuel, per, ms, t.RaceLaps - s.CompletedLaps, s.Position, FuelSpare)
+            : FuelPlan.Build(t.Fuel, per, ms, Math.Max(0, t.SessionLeftMs), s.Position, FuelSpare);
+    }
+
+    /// <summary>AC1 주행 중에만: 처음 보는 차·서킷 이름 읽기, 진단 기록 남기기.</summary>
+    private void AcExtras(AccSnapshot s, double now)
+    {
+        if (s.Track.Length > 0 && _namesKey != (s.Track, s.Car))
+        {
+            _namesKey = (s.Track, s.Car);
+            if (_acRoot == null) (_, _acRoot) = DetectGame();
+            // 시험용: 가짜 게임 폴더
+            if (ContentNames.Learn(_store, Environment.GetEnvironmentVariable("ACC_AC_ROOT") ?? _acRoot, s.Track, s.Car)) NamesLearned?.Invoke();
+        }
+        _diag ??= new AcDiagnostics(Path.GetDirectoryName(_store.Path)!);
+        _diag.Add(s, _tracker.CurrentLapValid, now);
     }
 
     private void LoadPb(string track, string car)

@@ -12,8 +12,10 @@ public sealed partial class WikiBook
 {
     private readonly Dictionary<string, JsonObject> _tracks = [];
     private readonly Dictionary<string, string> _cars = [];
+    private readonly JsonNode? _ac;      // AC1 기본 서킷의 이름표
 
     [GeneratedRegex(@"^WIKI\.(\w+) = (\{.*\});?\s*$", RegexOptions.Multiline)] private static partial Regex TrackLine();
+    [GeneratedRegex(@"^const AC_TRACKS = (\{.*\});\s*$", RegexOptions.Multiline)] private static partial Regex AcLine();
     [GeneratedRegex(@"^(\w+): \{\r?\n\s*ko: '((?:[^'\\]|\\.)*)'", RegexOptions.Multiline)] private static partial Regex CarHead();
     [GeneratedRegex(@"\bver: \[(.*?)\]\]", RegexOptions.Singleline)] private static partial Regex CarVer();
     [GeneratedRegex(@"\['([^']*)', '([^']*)'")] private static partial Regex Pair();
@@ -23,6 +25,7 @@ public sealed partial class WikiBook
     {
         foreach (Match m in TrackLine().Matches(tracksJs))
             if (JsonNode.Parse(m.Groups[2].Value) is JsonObject o) _tracks[m.Groups[1].Value] = o;
+        if (AcLine().Match(tracksJs) is { Success: true } a) _ac = JsonNode.Parse(a.Groups[1].Value);
         var heads = CarHead().Matches(carsJs);
         for (int i = 0; i < heads.Count; i++)
         {
@@ -37,8 +40,18 @@ public sealed partial class WikiBook
 
     public int TrackCount => _tracks.Count;
     public int CarCount => _cars.Count;
-    public string Track(string id) => _tracks.TryGetValue(id, out var t) ? t["ko"]!.GetValue<string>() : Format.Track(id);
-    public string Car(string id) => _cars.GetValueOrDefault(id, id);
+    public string Track(string id) => IsAc(id) ? AcTrack(id[Shm.AcLayout.Prefix.Length..], id) : _tracks.TryGetValue(id, out var t) ? t["ko"]!.GetValue<string>() : Format.Track(id);
+    public string Car(string id) => IsAc(id) ? ContentNames.Get(id) ?? Format.Pretty(id[Shm.AcLayout.Prefix.Length..]) : _cars.GetValueOrDefault(id, id);
+    private static bool IsAc(string id) => id.StartsWith(Shm.AcLayout.Prefix);
+
+    /// <summary>AC1 서킷 이름 (base.js의 trackKo와 같은 규칙).</summary>
+    private string AcTrack(string path, string id)
+    {
+        var p = path.Split('/', 2);
+        if (_ac?["names"]?[p[0]]?.GetValue<string>() is not { } ko) return Format.Track(id) + " (AC1)";
+        string lay = p.Length > 1 ? _ac["layouts"]?[p[1]]?.GetValue<string>() ?? Format.Pretty(p[1]) : "";
+        return $"{ko}{(lay.Length > 0 ? " · " + lay : "")} (AC1)";
+    }
     public JsonObject? TrackDoc(string id) => _tracks.GetValueOrDefault(id);
     public IEnumerable<string> TrackIds => _tracks.Keys;
 
@@ -49,6 +62,7 @@ public sealed partial class WikiBook
     public Dictionary<int, string> CornerNames(string track, IEnumerable<(int N, double F, bool Left)> corners)
     {
         var names = new Dictionary<int, string>();
+        if (IsAc(track)) track = _ac?["wiki"]?[track[Shm.AcLayout.Prefix.Length..]]?.GetValue<string>() ?? "";
         if (!_tracks.TryGetValue(track, out var t)) return names;
         var book = t["corners"]!.AsArray().Select(k => (N: k!["n"]!.GetValue<int>(), F: k["apex"]!.GetValue<double>() / 1000, Left: k["left"]!.GetValue<bool>(), Name: k["name"]!.GetValue<string>())).ToList();
         var pairs = from c in corners from k in book where k.Left == c.Left

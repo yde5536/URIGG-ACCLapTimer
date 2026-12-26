@@ -1,13 +1,17 @@
 'use strict';
 // ---------- 실시간 ----------
+// 연결된 게임 이름: 연결됐으면 그 게임, 아직이면 설정에서 고른 게임 (자동이면 "게임")
+const GAME_NAME = { acc: 'ACC', ac: 'AC1' };
+function gameName() { return GAME_NAME[live.game] || GAME_NAME[live.mode] || '게임'; }
 function setStatus() {
+  const g = gameName();
   const [t, dot, bg, border] = ({
-    live: ['ACC 연결됨 · 주행 중', '#3FB97A', '#142019', '#2E3A33'],
-    pause: ['ACC 연결됨 · 일시정지', '#E0B84C', '#1F1C13', '#3A3527'],
-    menu: ['ACC 연결됨 · 메뉴에서 대기 중', '#4C9AFF', '#141B24', '#2A3442'],
-    replay: ['ACC 연결됨 · 리플레이', '#4C9AFF', '#141B24', '#2A3442'],
+    live: [`${g} 연결됨 · 주행 중`, '#3FB97A', '#142019', '#2E3A33'],
+    pause: [`${g} 연결됨 · 일시정지`, '#E0B84C', '#1F1C13', '#3A3527'],
+    menu: [`${g} 연결됨 · 메뉴에서 대기 중`, '#4C9AFF', '#141B24', '#2A3442'],
+    replay: [`${g} 연결됨 · 리플레이`, '#4C9AFF', '#141B24', '#2A3442'],
     off: ['PC 연결 끊김', '#F0A6A6', '#241A1B', '#4A2F33'],
-  })[live.state] || ['ACC 대기 중', '#8A9099', '#1B1F24', '#333941'];
+  })[live.state] || [`${g} 대기 중`, '#8A9099', '#1B1F24', '#333941'];
   const p = $('#status');
   $('span', p).textContent = t; $('i', p).style.background = dot; p.style.background = bg; p.style.borderColor = border; p.title = t;
 }
@@ -23,7 +27,8 @@ function followLive() {
 }
 function onLive() {
   followLive();
-  if (live.state !== lastState) { lastState = live.state; setStatus(); }
+  const sk = `${live.state}|${live.game}|${live.mode}`;
+  if (sk !== lastState) { lastState = sk; setStatus(); }
   if (current === 'drive') tabs.drive.tick();
   if (current === 'settings') tabs.settings.tick();
   if (current === 'devices') tabs.devices.tick();
@@ -31,9 +36,9 @@ function onLive() {
 function connect() {
   const es = new EventSource(`/api/live?k=${encodeURIComponent(KEY)}`);
   es.onmessage = e => { live = JSON.parse(e.data); onLive(); };
-  es.addEventListener('changed', () => markStale());
+  es.addEventListener('changed', async () => { await loadNames(); markStale(); });
   es.addEventListener('settings', () => { tabs.settings.stale = true; if (current === 'settings') tabs.settings.load(); });
-  es.onopen = () => { if (lastState === 'off') markStale(); };
+  es.onopen = async () => { if (lastState?.startsWith('off')) { await loadNames(); markStale(); } };
   es.onerror = () => {
     if (live.state !== 'off') { live = { state: 'off' }; onLive(); }
     if (es.readyState === EventSource.CLOSED) setTimeout(connect, 3000);
@@ -89,6 +94,7 @@ else {
   const names = ['drive', 'analysis', 'records', 'compare', 'wiki', 'notes', 'settings', 'devices'];
   const first = Q.get('tab') || (!PC && localStorage.getItem('appTab'));
   if (WIN) { document.body.classList.add('win'); document.title = '화면·장치'; }
-  show(WIN ? 'devices' : names.includes(first) ? first : 'drive');
+  // AC1 차·서킷 이름을 먼저 받아 두고 첫 화면을 그린다
+  loadNames().finally(() => show(WIN ? 'devices' : names.includes(first) ? first : 'drive'));
   setupFullscreen();
 }

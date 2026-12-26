@@ -1,6 +1,6 @@
 # URIGG 랩노트
 
-Assetto Corsa Competizione(ACC)를 달리면 랩타임을 자동으로 기록하고, 기록을 정리·비교해 주는 Windows 프로그램.
+Assetto Corsa Competizione(ACC)와 원래 Assetto Corsa(AC1, 시험 중)를 달리면 랩타임을 자동으로 기록하고, 기록을 정리·비교해 주는 Windows 프로그램.
 
 ```
 [ACC 게임] ──공유 메모리(읽기 전용)──▶ [기록 스레드 50Hz] ──▶ [SQLite laps.db]
@@ -58,6 +58,12 @@ Assetto Corsa Competizione(ACC)를 달리면 랩타임을 자동으로 기록하
 - **설정:** 기록 파일 위치 변경, 주행 기록 저장, 항상 위, Windows 시작 시 자동 실행, 개인 최고·퍼플 섹터 알림음, 업데이트 확인·자동 업데이트
 - 서킷·차량 선택은 하루·전체 기록·비교 탭이 같이 쓰고, 주행을 시작하면 그 서킷·차량으로 바뀝니다
 - "유효 랩" = 트랙 이탈 없이 피트를 거치지 않은 랩. 무효 랩(트랙 이탈)과 피트 랩은 통계에서 뺍니다. 완주하지 않고 다시 시작한 랩은 "다시 시작"(트랙을 벗어났으면 "무효 · 다시 시작")으로 남고, 랩타임 대신 다시 시작하기 전까지 달린 시간이 보입니다
+- **원래 아세토코르사(AC1, 시험 중):** 설정 → 게임에서 자동(켜진 게임: `acs.exe`면 AC1, `AC2-Win64-Shipping.exe`면 ACC) / ACC / AC1. 두 게임은 공유 메모리 이름이 같고 구조가 달라서 게임마다 따로 읽는다
+  - AC1 서킷·차량 id는 `ac:` + 폴더 이름(레이아웃이 있으면 `ac:ks_silverstone/gp`)으로 저장해 ACC 기록과 섞이지 않는다. 서킷 선택 칸은 두 게임 기록이 다 있으면 게임별로 묶인다
+  - 이름은 게임 폴더의 `content/cars/차/ui/ui_car.json`, `content/tracks/서킷/ui/(레이아웃/)ui_track.json`에서 읽어 DB(`content_names`)에 남긴다 (모드 포함). 기본 서킷은 한국어 이름을 쓰고, 도감과 길이가 같은 레이아웃은 코너 이름도 붙는다
+  - AC1은 랩 유효 여부를 알려 주지 않아, 트랙 밖으로 나간 바퀴가 3개 이상인 채 두 번 연달아 읽히면 무효로 본다
+  - 주행 중에는 기록 폴더에 `ac-진단-날짜.csv`를 남긴다 (0.1초마다와 값이 바뀔 때, 하루 30MB까지, 7일 뒤 지움). 판정을 실제 게임과 맞추는 데 쓴다
+  - AC1에서는 간격표·순위표, LED 패널의 옆 차·손상 알림이 나오지 않는다 (게임이 값을 주지 않거나 방식이 다름)
 
 ## LED 패널 만들기
 
@@ -101,4 +107,7 @@ $env:ACC_SHM_SUFFIX = "_test"           # 실제 게임과 겹치지 않는 공�
 $env:ACC_LAPTIMER_DATA = "C:\temp\acc"  # 설정·DB를 이 폴더에 (실제 기록을 건드리지 않음)
 dotnet run --project AccLapTimer\AccLapTimer.App
 dotnet run --project AccLapTimer\FakeAcc -- --laps 4 --speed 25   # --traffic: 옆에 다른 차를 붙임, --race 9123: 20대 레이스 (ACC_BROADCAST_CONFIG로 그 포트와 비밀번호 test를 적은 파일을 알려 줌)
+# 원래 아세토코르사 형식: --ac (레이아웃은 --config). 기록기는 설정에서 게임을 AC1으로. --session 2면 랩 수로 정한 레이스.
+# ACC_AC_ROOT 에 content/cars/…/ui/ui_car.json 이 있는 폴더를 주면 이름 읽기도 시험할 수 있다.
+dotnet run --project AccLapTimer\FakeAcc -- --ac --track ks_silverstone --config gp --car ks_porsche_911_gt3_r_2016
 ```

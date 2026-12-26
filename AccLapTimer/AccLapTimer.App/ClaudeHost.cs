@@ -48,7 +48,13 @@ public static class ClaudeHost
     private static CallToolResult Ask(Func<ClaudeTools, string> f)
     {
         // 설정을 매번 읽는다: 앱에서 기록 파일을 옮겨도 바로 따라간다
-        try { return Reply(f(new ClaudeTools(LapStore.OpenReadOnly(AppSettings.Load().DbPath), Wiki.Value))); }
+        try
+        {
+            var store = LapStore.OpenReadOnly(AppSettings.Load().DbPath);
+            try { ContentNames.Load(store); }     // AC1 차·서킷 이름
+            catch (Microsoft.Data.Sqlite.SqliteException) { }     // 1.22.0 전에 만든 기록 파일에는 아직 이름표가 없다
+            return Reply(f(new ClaudeTools(store, Wiki.Value)));
+        }
         catch (Exception ex) when (ex is ArgumentException or FileNotFoundException) { return Reply(ex is FileNotFoundException ? "아직 기록이 없습니다. 랩노트를 켜고 ACC에서 달리면 생깁니다." : ex.Message, true); }
         catch (Exception ex) { return Reply($"기록을 읽지 못했습니다. 랩노트를 한 번 켠 뒤 다시 해 보세요. ({ex.Message})", true); }
     }

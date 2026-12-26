@@ -519,7 +519,7 @@ let shift = false, frame = null;
 function render(f) {
   frame = f;
   const live = f.state === 'live' || f.state === 'pause';
-  const msg = { wait: ['ACC 대기 중', '게임을 켜면 자동으로 연결됩니다'], menu: ['메뉴', '주행을 시작하면 값이 나옵니다'], replay: ['리플레이', '주행을 시작하면 값이 나옵니다'] }[f.state];
+  const msg = { wait: ['게임 대기 중', '게임을 켜면 자동으로 연결됩니다'], menu: ['메뉴', '주행을 시작하면 값이 나옵니다'], replay: ['리플레이', '주행을 시작하면 값이 나옵니다'] }[f.state];
   $('banner').style.display = msg ? 'block' : 'none';
   if (msg) { renderTiming(null, msg[0]); renderRace(null); set('bannerT', msg[0]); set('bannerS', msg[1]); setShift(false); leds.forEach((l) => { l.style.background = '#1E1F24'; l.style.boxShadow = 'none'; }); return; }
   if (!live) return;

@@ -11,6 +11,8 @@ public sealed class AppSettings
 {
     public string DbPath { get; set; } = DefaultDbPath;
     public bool SaveTraces { get; set; } = true;
+    /// <summary>게임: "auto"(실행 중인 프로그램으로 고른다), "acc", "ac"(원래 아세토코르사).</summary>
+    public string GameMode { get; set; } = "auto";
     public bool AlwaysOnTop { get; set; }
     public bool PbSound { get; set; } = true;
     public bool AutoUpdate { get; set; } = true;
@@ -155,7 +157,10 @@ public sealed class AppServices : IDisposable
         Store = new LapStore(path);
         Purple = new PurpleWatcher(Store);
         Timing = new TimingBoard(Store);
-        Recorder = new Recorder(Store) { SaveTraces = Settings.SaveTraces, FuelSpare = Settings.FuelSpare };
+        ContentNames.Load(Store);
+        Recorder = new Recorder(Store) { SaveTraces = Settings.SaveTraces, FuelSpare = Settings.FuelSpare, GameMode = Settings.GameMode };
+        // AC1 차·서킷 이름을 새로 읽으면 열린 화면에 이름이 바로 보이게
+        Recorder.NamesLearned += () => _ui.BeginInvoke(() => Web.NotifyChanged());
         Recorder.LapSaved += e => _ui.BeginInvoke(() =>
         {
             bool pbChime = e.IsPersonalBest && Settings.PbSound;

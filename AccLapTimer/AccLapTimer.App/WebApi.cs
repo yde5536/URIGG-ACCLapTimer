@@ -54,6 +54,7 @@ public sealed class WebApi(AppServices svc, MainWindow win)
             "/api/combos" => WebData.Combos(store),
             "/api/trackcars" => WebData.TrackCars(store, r.Q("track")),
             "/api/home" => WebData.Home(store),
+            "/api/names" => DashJson.S(ContentNames.All),
             "/api/drive" => WebData.Drive(store, r.Q("track"), r.Q("car"), long.TryParse(r.Q("session"), out var sid) ? sid : null),
             "/api/records" => WebData.Records(store, r.Q("track"), r.Q("car"), r.Q("all") == "1"),
             "/api/comparelist" => WebData.CompareList(store, r.Q("track"), r.Q("car"), r.Q("other") == "1"),
@@ -109,6 +110,7 @@ public sealed class WebApi(AppServices svc, MainWindow win)
             dashEnabled = s.DashEnabled, port = s.DashPort, lanError = _lanError, lan,
             dashLayout = s.DashLayout ?? new(),
             claude = remote ? null : new { linked = ClaudeLink.Linked, note = s.ClaudeNote },
+            gameMode = s.GameMode,
         });
     }
 
@@ -146,6 +148,11 @@ public sealed class WebApi(AppServices svc, MainWindow win)
             case "alwaysOnTop": s.AlwaysOnTop = v.GetBoolean(); win.SetTopmost(s.AlwaysOnTop); break;
             case "fuelSpare": svc.Recorder.FuelSpare = s.FuelSpare = Math.Clamp(v.GetInt32(), 0, 3); break;
             case "pbSound": s.PbSound = v.GetBoolean(); break;
+            case "gameMode":
+                var gm = v.GetString();
+                if (gm is not ("auto" or "acc" or "ac")) return "알 수 없는 게임입니다.";
+                s.GameMode = gm; svc.Recorder.GameMode = gm;
+                break;
             case "purpleSound": s.PurpleSound = v.GetBoolean(); break;
             case "autoUpdate": s.AutoUpdate = v.GetBoolean(); break;
             case "ledEnabled": s.LedEnabled = v.GetBoolean(); break;

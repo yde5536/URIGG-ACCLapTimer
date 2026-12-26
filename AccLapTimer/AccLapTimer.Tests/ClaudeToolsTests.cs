@@ -64,6 +64,24 @@ public class ClaudeToolsTests : IDisposable
     }
 
     [Fact]
+    public void Ac1_IsKeptApartFromAcc()
+    {
+        Add("monza", "bmw_m4_gt3", 1, 109000);
+        Add("ac:monza", "ac:ks_porsche_cayman_gt4_std", 2, 125000);
+        Assert.Equal("monza", _tools.Pick("몬차", null).Track);
+        Assert.Equal("ac:monza", _tools.Pick("몬차 (AC1)", null).Track);
+        var w = Wiki();
+        Assert.Equal("뉘르부르크링 · GP (GT) (AC1)", w.Track("ac:ks_nurburgring/layout_gp_b"));
+        Assert.Equal("노르트슐라이페 (AC1)", w.Track("ac:ks_nordschleife/nordschleife"));
+        Assert.Contains("(AC1)", w.Track("ac:my_mod_track"));
+        var corner = w.TrackDoc("monza")!["corners"]![0]!;
+        var one = new[] { (1, corner["apex"]!.GetValue<double>() / 1000, corner["left"]!.GetValue<bool>()) };
+        Assert.Equal(w.CornerNames("monza", one), w.CornerNames("ac:monza", one));
+        Assert.NotEmpty(w.CornerNames("ac:monza", one));
+        Assert.Empty(w.CornerNames("ac:ks_monza66/road", one));
+    }
+
+    [Fact]
     public void Reading_NeverChangesTheRecords()
     {
         Add("monza", "bmw_m4_gt3", 1, 109000);
