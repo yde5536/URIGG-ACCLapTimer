@@ -97,6 +97,20 @@ public class LedTests
     }
 
     [Fact]
+    public void FlagWave_GoesFromNearlyOffToFull()
+    {
+        // 새 깃발은 화면 가득 물결친다: 골은 거의 꺼지고 띠는 최대로 켜져야 전류 제한 안에서 또렷하다
+        var p = new LedPanel();
+        for (double t = 0; t < 0.5; t += 0.05)
+        {
+            var img = p.Next(LedDemo.Input("red", 1, At), t);
+            var r = Enumerable.Range(0, 64).Select(i => (int)img.At(i % 8, i / 8).Item1).ToArray();
+            Assert.InRange(r.Max(), 235, 255);
+            Assert.InRange(r.Min(), 1, 20);
+        }
+    }
+
+    [Fact]
     public void GearInsideFlagFrame_DoesNotMergeWithFrame()
     {
         // 하얀 깃발 테두리 안의 하얀 숫자가 한 덩어리로 보이던 문제: 숫자는 켜져 있되 테두리와 다른 색이어야 한다

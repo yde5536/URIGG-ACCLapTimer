@@ -283,12 +283,13 @@ public sealed class LedPanel
                 img.Draw(["...##...", "...##...", "...##...", "...##...", "...##...", "........", "...##...", "...##..."], 0, 0, now % 1 < 0.6 ? Red : Amber);
                 break;
             default:
-                // 밝은 띠가 흘러 깃발이 펄럭이는 것처럼 보인다
+                // 밝은 띠가 흘러 깃발이 펄럭이는 것처럼 보인다. 골은 거의 끈다: 옆 칸 빛이 번져 와 메워 주고,
+                // 보드가 전체 전류를 막으므로 어두운 칸에서 아낀 만큼 밝은 띠가 더 밝아진다
                 var (r, g, b) = FlagColor(flag);
                 for (int y = 0; y < 8; y++)
                     for (int x = 0; x < 8; x++)
                     {
-                        double k = 0.62 + 0.38 * Math.Sin((x + y * 0.5) * 0.9 - now * 9);
+                        double w = 0.5 + 0.5 * Math.Sin((x + y * 0.5) * 0.9 - now * 9), k = 0.03 + 0.97 * w * w;
                         img.Set(x, y, ((byte)(r * k), (byte)(g * k), (byte)(b * k)));
                     }
                 break;
