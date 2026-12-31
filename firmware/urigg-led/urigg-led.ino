@@ -95,6 +95,7 @@ void loop() {
     lastByte = now;
   }
   if (state != 0 && now - lastByte > 200) state = 0;     // 그림이 중간에 끊기면 처음부터 다시
-  if (lit && now - lastFrame > SILENT_MS) off();
+  // now는 그림을 켜기 전에 잰 시각이라 lastFrame보다 이르다. 빼면 아주 큰 수가 되어 바로 꺼지므로 다시 잰다.
+  if (lit && millis() - lastFrame > SILENT_MS) off();
   delay(1);
 }
